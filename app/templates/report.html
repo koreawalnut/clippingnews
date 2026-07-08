@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% set active = 'report' %}
+{% block title %}리포트 — ClippingNews{% endblock %}
+{% block content %}
+<div class="card no-print">
+  <form method="get" action="/report" style="display:inline-flex;gap:8px;align-items:center">
+    기간:
+    <select name="days" onchange="this.form.submit()">
+      {% for d in [7,14,30] %}<option value="{{ d }}" {% if days==d %}selected{% endif %}>최근 {{ d }}일</option>{% endfor %}
+    </select>
+  </form>
+  <form method="post" action="/report/save" style="display:inline-flex;gap:8px;margin-left:12px">
+    <input type="hidden" name="days" value="{{ days }}">
+    <button>마크다운으로 저장 (courseWiki/리포트)</button>
+  </form>
+  <button class="ghost" onclick="window.print()">인쇄 / PDF</button>
+</div>
+
+<div class="card">
+  <h2 style="font-size:18px">금융·AI·IT 트렌드 리포트 <span class="sub">최근 {{ days }}일 · 생성 {{ today }}</span></h2>
+  <p class="muted small">수집 기사 {{ d.n_articles }}건 기준 · 원문 저작권은 각 발행처에 있음</p>
+
+  <h2 style="margin-top:14px">급상승 키워드 <span class="sub">직전 {{ days }}일 대비</span></h2>
+  {% if d.rising %}
+  <table>
+    <tr><th>키워드</th><th class="num">직전</th><th class="num">이번</th><th class="num">증가</th></tr>
+    {% for x in d.rising %}
+    <tr><td><b>{{ x.term }}</b></td><td class="num muted">{{ x.prev }}</td>
+        <td class="num">{{ x.mentions }}</td><td class="num" style="color:var(--good)">+{{ x.delta }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">직전 기간 대비 상승 키워드가 없습니다.</p>{% endif %}
+
+  <h2 style="margin-top:18px">상위 키워드</h2>
+  <table>
+    <tr><th>키워드</th><th>분류</th><th class="num">언급</th><th class="num">소스 수</th><th class="num">직전 대비</th></tr>
+    {% for x in d.top %}
+    <tr><td>{{ x.term }}</td><td class="small muted">{{ x.category }}</td>
+        <td class="num">{{ x.mentions }}</td><td class="num">{{ x.n_sources }}</td>
+        <td class="num" style="color:{% if x.delta > 0 %}var(--good){% elif x.delta < 0 %}var(--bad){% else %}var(--muted){% endif %}">
+          {{ '+' if x.delta > 0 }}{{ x.delta }}</td></tr>
+    {% endfor %}
+  </table>
+
+  <h2 style="margin-top:18px">공식 발표 (T1)</h2>
+  <table>
+    {% for o in d.official %}
+    <tr><td class="small muted" style="width:90px">{{ (o.published_at or '')[:10] }}</td>
+        <td><a href="{{ o.url }}" target="_blank" rel="noopener">{{ o.title }}</a>
+            <span class="small muted">— {{ o.source_name }}</span></td></tr>
+    {% endfor %}
+  </table>
+
+  <h2 style="margin-top:18px">소스별 수집 현황</h2>
+  <table>
+    <tr><th>소스</th><th>등급</th><th class="num">기사 수</th></tr>
+    {% for s in d.per_source %}
+    <tr><td>{{ s.name }}</td><td><span class="tier">{{ s.tier }}</span></td><td class="num">{{ s.n }}</td></tr>
+    {% endfor %}
+  </table>
+
+  {% if d.candidates %}
+  <h2 style="margin-top:18px">새로 발견된 후보 키워드</h2>
+  <p class="small">{% for c in d.candidates %}<span class="chip">{{ c.term }}</span>{% endfor %}</p>
+  {% endif %}
+</div>
+{% endblock %}

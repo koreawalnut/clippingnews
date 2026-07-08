@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{% set active = 'graph' %}
+{% block title %}관계 그래프 — ClippingNews{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>키워드 관계 그래프
+    <span class="sub">같은 기사에 함께 등장(동시 언급)한 키워드를 연결 · 노드 크기=언급량, 선 굵기=함께 등장 횟수</span>
+  </h2>
+  <form method="get" action="/graph" class="no-print"
+        style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+    <label class="small muted">기간
+      <select name="days" onchange="this.form.submit()">
+        {% for d in [7,30,90,180] %}<option value="{{ d }}" {% if d==days %}selected{% endif %}>{{ d }}일</option>{% endfor %}
+      </select>
+    </label>
+    <label class="small muted">최대 노드
+      <select name="nodes" onchange="this.form.submit()">
+        {% for n in [30,60,100,150] %}<option value="{{ n }}" {% if n==nodes %}selected{% endif %}>{{ n }}개</option>{% endfor %}
+      </select>
+    </label>
+    <label class="small muted">최소 연결(동시 언급)
+      <select name="min_link" onchange="this.form.submit()">
+        {% for m in [1,2,3,5] %}<option value="{{ m }}" {% if m==min_link %}selected{% endif %}>{{ m }}회 이상</option>{% endfor %}
+      </select>
+    </label>
+    <span class="small muted">노드 {{ n_nodes }} · 연결 {{ n_edges }}</span>
+    <span class="small muted" style="margin-left:auto">드래그=이동 · 휠=확대 · 노드 클릭=상세 · 빈곳 드래그=화면 이동</span>
+  </form>
+
+  <div id="legend" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px">
+    {% for g in data.groups %}
+    <span class="small" style="display:inline-flex;align-items:center;gap:6px">
+      <span class="lg n{{ g.gi }}" style="width:11px;height:11px;border-radius:50%;display:inline-block"></span>{{ g.name }}
+    </span>
+    {% endfor %}
+  </div>
+
+  {% if n_nodes >= 2 %}
+  <div id="gwrap" style="position:relative;width:100%;height:640px;border:1px solid var(--border);
+       border-radius:10px;overflow:hidden;background:var(--page);touch-action:none">
+    <svg id="graph" style="width:100%;height:100%;display:block;cursor:grab"></svg>
+    <button id="greset" class="ghost no-print" type="button"
+            style="position:absolute;right:10px;bottom:10px;padding:4px 10px">화면 맞춤</button>
+  </div>
+  {% else %}
+  <p class="muted">연결을 만들 데이터가 부족합니다. 수집·분석을 더 진행하거나 '최소 연결'을 낮춰 보세요.</p>
+  {% endif %}
+</div>
+
+<style>
+/* 그룹 색상 — base.html의 테마 변수 재사용(라이트/다크 자동) */
+.n0{fill:var(--c1)} .n1{fill:var(--c2)} .n2{fill:var(--c3)} .n3{fill:var(--c4)}
+.n4{fill:var(--muted)} .n5{fill:var(--c1)}
+.lg.n0{background:var(--c1)} .lg.n1{background:var(--c2)} .lg.n2{background:var(--c3)}
+.lg.n3{background:var(--c4)} .lg.n4{background:var(--muted)} .lg.n5{background:var(--c1)}
+#graph .edge{stroke:var(--axis);stroke-opacity:.45}
+#graph .node{stroke:var(--surface);stroke-width:1.5;cursor:pointer}
+#graph .node.pin{stroke:var(--ink);stroke-width:2}
+#graph .lbl-g{paint-order:stroke;stroke:var(--page);stroke-width:3px;stroke-linejoin:round;
+     fill:var(--ink2);font-size:11px;pointer-events:none;font-family:system-ui,"Malgun Gothic",sans-serif}
+#graph.dim .node,#graph.dim .edge,#graph.dim .lbl-g{opacity:.12;transition:opacity .12s}
+#graph.dim .hot{opacity:1}
+#graph .lbl-g.hot{font-weight:700;fill:var(--ink)}
+</style>
+
+{% if n_nodes >= 2 %}
+<script>
+const DATA = {{ data | tojson }};
+const svg = document.getElementById('graph');
+const wrap = document.getElementById('gwrap');
+const NS = 'http://www.w3.org/2000/svg';
+const W = 1200, H = 760;
+svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+// 뷰(팬/줌) 그룹
+const gEdges = document.createElementNS(NS, 'g');
+const gNodes = document.createElementNS(NS, 'g');
+const view = document.createElementNS(NS, 'g');
+view.appendChild(gEdges); view.appendChild(gNodes);
+svg.appendChild(view);
+
+const nodes = DATA.nodes.map((n, i) => ({
+  ...n, x: W/2 + Math.cos(i) * (120 + i*3), y: H/2 + Math.sin(i) * (120 + i*3),
+  vx: 0, vy: 0, r: Math.max(5, Math.min(26, 4 + Math.sqrt(n.mentions) * 1.6)), pinned: false
+}));
+const byId = new Map(nodes.map(n => [n.id, n]));
+const wmax = Math.max(1, ...DATA.edges.map(e => e.w));
+const edges = DATA.edges.map(e => ({ s: byId.get(e.s), t: byId.get(e.t), w: e.w })).filter(e => e.s && e.t);
+// 이웃 맵(하이라이트용)
+const nbr = new Map(nodes.map(n => [n.id, new Set([n.id])]));
+edges.forEach(e => { nbr.get(e.s.id).add(e.t.id); nbr.get(e.t.id).add(e.s.id); });
+
+// SVG 요소 생성
+const edgeEls = edges.map(e => {
+  const l = document.createElementNS(NS, 'line');
+  l.setAttribute('class', 'edge');
+  l.setAttribute('stroke-width', (0.6 + 3.4 * e.w / wmax).toFixed(2));
+  gEdges.appendChild(l); e.el = l; return e;
+});
+nodes.forEach(n => {
+  const c = document.createElementNS(NS, 'circle');
+  c.setAttribute('class', 'node n' + n.gi);
+  c.setAttribute('r', n.r);
+  c.dataset.tip = `${n.term} · ${n.category} · ${n.mentions}건`;
+  gNodes.appendChild(c); n.el = c;
+  const t = document.createElementNS(NS, 'text');
+  t.setAttribute('class', 'lbl-g'); t.textContent = n.term;
+  t.setAttribute('text-anchor', 'middle');
+  gNodes.appendChild(t); n.tEl = t;
+});
+
+// ── 포스 시뮬레이션 ─────────────────────────────
+let alpha = 1;
+function step() {
+  const kRep = 4200, kGrav = 0.015;
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i];
+    for (let j = i + 1; j < nodes.length; j++) {
+      const b = nodes[j];
+      let dx = a.x - b.x, dy = a.y - b.y;
+      let d2 = dx*dx + dy*dy || 0.01;
+      const f = kRep / d2;
+      const d = Math.sqrt(d2);
+      const fx = f * dx / d, fy = f * dy / d;
+      a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+    }
+    a.vx += (W/2 - a.x) * kGrav;
+    a.vy += (H/2 - a.y) * kGrav;
+  }
+  edges.forEach(e => {
+    const L = 90 - 30 * e.w / wmax;            // 강한 연결일수록 가깝게
+    let dx = e.t.x - e.s.x, dy = e.t.y - e.s.y;
+    const d = Math.sqrt(dx*dx + dy*dy) || 0.01;
+    const f = (d - L) * 0.05 * (0.5 + e.w / wmax);
+    const fx = f * dx / d, fy = f * dy / d;
+    e.s.vx += fx; e.s.vy += fy; e.t.vx -= fx; e.t.vy -= fy;
+  });
+  nodes.forEach(n => {
+    if (n.pinned) { n.vx = n.vy = 0; return; }
+    n.x += n.vx * alpha * 0.18; n.y += n.vy * alpha * 0.18;
+    n.vx *= 0.82; n.vy *= 0.82;
+  });
+  alpha *= 0.985;
+}
+function render() {
+  edges.forEach(e => {
+    e.el.setAttribute('x1', e.s.x); e.el.setAttribute('y1', e.s.y);
+    e.el.setAttribute('x2', e.t.x); e.el.setAttribute('y2', e.t.y);
+  });
+  nodes.forEach(n => {
+    n.el.setAttribute('cx', n.x); n.el.setAttribute('cy', n.y);
+    n.tEl.setAttribute('x', n.x); n.tEl.setAttribute('y', n.y - n.r - 3);
+  });
+}
+let raf;
+function loop() {
+  for (let k = 0; k < 2; k++) step();
+  render();
+  if (alpha > 0.02) raf = requestAnimationFrame(loop);
+}
+loop();
+
+// ── 팬/줌 ──────────────────────────────────────
+let tx = 0, ty = 0, k = 1;
+function applyView() { view.setAttribute('transform', `translate(${tx} ${ty}) scale(${k})`); }
+function worldPoint(evt) {  // 화면 → view(월드) 좌표
+  const p = svg.createSVGPoint(); p.x = evt.clientX; p.y = evt.clientY;
+  return p.matrixTransform(view.getScreenCTM().inverse());
+}
+function cursorVB(evt) {     // 화면 → viewBox 좌표(레터박스 보정 포함)
+  const p = svg.createSVGPoint(); p.x = evt.clientX; p.y = evt.clientY;
+  return p.matrixTransform(svg.getScreenCTM().inverse());
+}
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const w = worldPoint(e);                        // 확대 전 커서 아래 월드 좌표
+  const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  k = Math.max(0.3, Math.min(4, k * f));
+  const c = cursorVB(e);                          // 그 지점을 고정(앵커 유지)
+  tx = c.x - w.x * k;
+  ty = c.y - w.y * k;
+  applyView();
+}, { passive: false });
+
+// ── 드래그(노드 이동 / 배경 팬) + 클릭 이동 ──────────
+let drag = null;
+svg.addEventListener('pointerdown', e => {
+  const el = e.target.closest('circle.node');
+  const start = worldPoint(e);
+  if (el) {
+    const n = nodes.find(x => x.el === el);
+    drag = { type: 'node', n, moved: 0, sx: e.clientX, sy: e.clientY };
+    n.pinned = true; n.el.classList.add('pin');
+  } else {
+    drag = { type: 'pan', tx0: tx, ty0: ty, sx: e.clientX, sy: e.clientY };
+    svg.style.cursor = 'grabbing';
+  }
+  svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (drag.type === 'node') {
+    const w = worldPoint(e);
+    drag.n.x = w.x; drag.n.y = w.y; drag.n.vx = drag.n.vy = 0;
+    drag.moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+    alpha = Math.max(alpha, 0.3); if (alpha > 0.02 && !raf) loop();
+    render();
+  } else {
+    const m = svg.getScreenCTM();                 // viewBox→화면 (a,d = 스케일)
+    tx = drag.tx0 + (e.clientX - drag.sx) / m.a;
+    ty = drag.ty0 + (e.clientY - drag.sy) / m.d;
+    applyView();
+  }
+});
+svg.addEventListener('pointerup', e => {
+  if (drag && drag.type === 'node') {
+    const n = drag.n;
+    if (drag.moved < 4) { window.location = '/keyword/' + n.id; return; }
+  }
+  svg.style.cursor = 'grab';
+  if (raf) { cancelAnimationFrame(raf); raf = null; } if (alpha > 0.02) loop();
+  drag = null;
+});
+
+// ── 호버 하이라이트(연결된 노드만 강조) ───────────
+gNodes.addEventListener('mouseover', e => {
+  const el = e.target.closest('circle.node'); if (!el) return;
+  const n = nodes.find(x => x.el === el); const set = nbr.get(n.id);
+  svg.classList.add('dim');
+  nodes.forEach(m => { const on = set.has(m.id); m.el.classList.toggle('hot', on); m.tEl.classList.toggle('hot', on); });
+  edges.forEach(ed => ed.el.classList.toggle('hot', ed.s.id === n.id || ed.t.id === n.id));
+});
+gNodes.addEventListener('mouseout', () => {
+  svg.classList.remove('dim');
+  nodes.forEach(m => { m.el.classList.remove('hot'); m.tEl.classList.remove('hot'); });
+  edges.forEach(ed => ed.el.classList.remove('hot'));
+});
+
+document.getElementById('greset').addEventListener('click', () => {
+  tx = 0; ty = 0; k = 1; applyView();
+  nodes.forEach(n => { n.pinned = false; n.el.classList.remove('pin'); });
+  alpha = 1; if (!raf) loop();
+});
+</script>
+{% endif %}
+{% endblock %}

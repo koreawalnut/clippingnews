@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% set active = 'categories' %}
+{% block title %}카테고리 — ClippingNews{% endblock %}
+{% block content %}
+<div class="card no-print">
+  <h2>카테고리 조망 <span class="sub">대분류 → 카테고리 → 키워드 · 최근
+    <a href="/categories?days=7" {% if days==7 %}style="font-weight:700"{% endif %}>7일</a> ·
+    <a href="/categories?days=30" {% if days==30 %}style="font-weight:700"{% endif %}>30일</a> ·
+    <a href="/categories?days=90" {% if days==90 %}style="font-weight:700"{% endif %}>90일</a>
+    언급 기준 · 각 카테고리는 연수 모듈 후보</span></h2>
+</div>
+
+{% for g in groups %}
+<div class="card">
+  <h2>{{ g.name }} <span class="sub">{{ g.desc }} · 총 {{ g.total }}건</span></h2>
+  {% for c in g.categories %}
+  <div style="margin-bottom:14px">
+    <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px">
+      <strong>{{ c.name }}</strong>
+      <span class="small muted">키워드 {{ c.keywords|length }} · 언급 {{ c.total }}건</span>
+    </div>
+    {% if c.keywords %}
+      {% for k in c.keywords %}
+      <a class="chip" href="/keyword/{{ k.id }}">{{ k.term }}
+        {% if k.mN %}<span class="muted">{{ k.mN }}</span>{% endif %}</a>
+      {% endfor %}
+    {% else %}
+      <span class="small muted">(최근 언급된 키워드 없음)</span>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endblock %}

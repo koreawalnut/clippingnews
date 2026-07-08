@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% set active = 'settings' %}
+{% block title %}설정 — ClippingNews{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>LLM 설정 <span class="sub">키워드 개념 정리 자동 생성에 사용됩니다 — config/llm.yaml에 저장(공유·커밋 금지)</span></h2>
+  <form method="post" action="/settings/save" style="display:grid;gap:10px;max-width:560px">
+    <label>프로바이더
+      <select name="provider" id="provider" onchange="suggestModel()" style="width:100%">
+        <option value="" {% if not cfg.provider %}selected{% endif %}>사용 안 함</option>
+        <option value="anthropic" {% if cfg.provider=='anthropic' %}selected{% endif %}>Anthropic (Claude)</option>
+        <option value="openai" {% if cfg.provider=='openai' %}selected{% endif %}>OpenAI</option>
+        <option value="gemini" {% if cfg.provider=='gemini' %}selected{% endif %}>Google Gemini</option>
+        <option value="ollama" {% if cfg.provider=='ollama' %}selected{% endif %}>Ollama (로컬, 키 불필요)</option>
+      </select>
+    </label>
+    <label>모델
+      <input name="model" id="model" value="{{ cfg.model }}" placeholder="예: claude-opus-4-8" style="width:100%">
+    </label>
+    <label>API 키 <span class="small muted">{% if cfg.api_key %}(저장됨 — 변경할 때만 입력){% else %}(Ollama는 비워두세요){% endif %}</span>
+      <input name="api_key" type="password" placeholder="{% if cfg.api_key %}●●●●●●●● 저장됨{% else %}sk-…{% endif %}" style="width:100%">
+    </label>
+    <label>Base URL <span class="small muted">(선택 — Ollama 기본 http://localhost:11434, 프록시 사용 시)</span>
+      <input name="base_url" value="{{ cfg.base_url }}" placeholder="비워두면 기본값" style="width:100%">
+    </label>
+    <div style="display:flex;gap:8px">
+      <button>저장</button>
+      <button formaction="/settings/test" formnovalidate class="ghost"
+              onclick="this.textContent='연결 확인 중…'">저장된 설정으로 연결 테스트</button>
+    </div>
+  </form>
+  <div class="notice" style="margin-top:12px">
+    개념 정리는 이 시스템이 수집한 기사(제목·요약·출처)를 근거로 생성되며, 기사 본문은 어디에도 저장·전송되지 않습니다.
+  </div>
+</div>
+
+<div class="card">
+  <h2>외부 API 인증키 <span class="sub">config/apikeys.yaml에 저장(공유·커밋 금지)</span></h2>
+  <form method="post" action="/settings/apikey" style="display:grid;gap:8px;max-width:560px">
+    <label>금융감독원 Open API 인증키 <span class="small muted">{% if fss_set %}(저장됨 — 변경할 때만 입력){% endif %}</span>
+      <input name="fss" type="password" placeholder="{% if fss_set %}●●●●●●●● 저장됨{% else %}FSS 발급 인증키{% endif %}" style="width:100%">
+    </label>
+    <div style="display:flex;gap:8px">
+      <button>저장</button>
+      <button formaction="/settings/apikey/test" formnovalidate class="ghost"
+              onclick="this.textContent='조회 중…'">저장된 키로 연결 테스트(최근 30일 수집)</button>
+    </div>
+  </form>
+  <p class="small muted" style="margin-top:8px">
+    금융감독원 보도자료 Open API — <a href="https://www.fss.or.kr/fss/api/apiInquiryBodoInfo/view.do?menuNo=200281" target="_blank" rel="noopener">인증키 발급 안내 ↗</a>.
+    소스 목록의 '금융감독원 보도자료'가 이 키를 사용합니다.
+  </p>
+</div>
+<script>
+const DEFAULTS = {{ defaults | tojson }};
+function suggestModel(){
+  const p = document.getElementById('provider').value;
+  const m = document.getElementById('model');
+  if (p && DEFAULTS[p] && !m.value) m.value = DEFAULTS[p];
+  if (p && DEFAULTS[p]) m.placeholder = '예: ' + DEFAULTS[p];
+}
+suggestModel();
+</script>
+{% endblock %}

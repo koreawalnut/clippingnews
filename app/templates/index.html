@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% set active = 'home' %}
+{% block title %}대시보드 — ClippingNews{% endblock %}
+{% block content %}
+
+<div class="tiles">
+  <div class="tile"><div class="v">{{ stats.articles_7d }}</div><div class="k">최근 7일 수집 기사</div>
+    <div class="d muted">누적 {{ stats.articles_total }}건</div></div>
+  <div class="tile"><div class="v">{{ stats.new_today }}</div><div class="k">오늘 신규 수집</div></div>
+  <div class="tile"><div class="v">{{ stats.sources_active }}</div><div class="k">활성 소스</div>
+    <div class="d {% if stats.sources_failing %}muted{% endif %}">
+      {% if stats.sources_failing %}⚠ 장애 {{ stats.sources_failing }}건 — <a href="/sources">확인</a>{% else %}모두 정상{% endif %}
+    </div></div>
+  <div class="tile"><div class="v">{{ stats.kw_active }}</div><div class="k">활성 키워드</div>
+    <div class="d muted">후보 {{ stats.kw_candidate }}건 검토 대기</div></div>
+</div>
+
+<div class="card">
+  <h2>키워드 주간 트렌드 <span class="sub">상위 4개 · 최근 8주 · 주 시작일 기준</span></h2>
+  {{ line_svg | safe }}
+</div>
+
+<div class="grid2">
+  <div class="card">
+    <h2>상위 키워드 <span class="sub">최근 {{ days }}일 언급</span>
+      <span class="sub"><a href="/?days=7">7일</a> · <a href="/?days=30">30일</a> · <a href="/?days=90">90일</a></span></h2>
+    {{ bar_svg | safe }}
+    <p class="small muted">키워드를 클릭하려면 <a href="/keywords">키워드 목록</a>에서 선택하세요.</p>
+  </div>
+  <div class="card">
+    <h2>공식 발표 <span class="sub">T1 소스 최신</span></h2>
+    <table>
+      {% for a in official %}
+      <tr><td class="small muted" style="white-space:nowrap">{{ (a.published_at or '')[:10] }}</td>
+          <td><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a>
+              <span class="small muted">— {{ a.source_name }}</span></td></tr>
+      {% endfor %}
+    </table>
+    <h2 style="margin-top:18px">후보 키워드 <span class="sub">자동 발견 — 검토 후 승인</span></h2>
+    {% if candidates %}
+      {% for c in candidates %}
+      <div style="margin:6px 0">
+        <span class="chip">{{ c.term }} <span class="muted">{{ (c.note or '')|replace('최근 ','')|replace(' 제목에서','')|replace(' 출현','') }}</span>
+          <form method="post" action="/keyword/{{ c.id }}/approve" style="display:inline"><button class="ghost" style="padding:0 6px">승인</button></form>
+          <form method="post" action="/keyword/{{ c.id }}/archive" style="display:inline"><button class="ghost" style="padding:0 6px">무시</button></form>
+        </span>
+        {% for a in c.examples %}
+        <div class="small muted" style="margin-left:6px">↳ <a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a> — {{ a.source_name }}</div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+      <p class="small"><a href="/keywords">후보 전체·근거 기사 보기 →</a></p>
+    {% else %}<p class="muted small">검토할 후보가 없습니다.</p>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>최신 수집 기사</h2>
+  <table>
+    <tr><th style="width:90px">발행</th><th>제목</th><th style="width:170px">출처</th></tr>
+    {% for a in latest %}
+    <tr><td class="small muted">{{ (a.published_at or '')[:10] }}</td>
+        <td><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a></td>
+        <td class="small">{{ a.source_name }} <span class="tier">{{ a.tier }}</span></td></tr>
+    {% endfor %}
+  </table>
+  <p class="small"><a href="/articles">전체 기사 검색 →</a></p>
+</div>
+{% endblock %}

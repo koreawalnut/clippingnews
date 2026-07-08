@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% set active = 'sources' %}
+{% block title %}소스 관리 — ClippingNews{% endblock %}
+{% block content %}
+<div class="card no-print">
+  <h2>소스 추가 <span class="sub">RSS/Atom 피드 URL — 등록 전에 유효성을 실측하고, 통과하면 즉시 1회 수집합니다 (config/sources.yaml에 기록)</span></h2>
+  <form method="post" action="/sources/add" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"
+        onsubmit="this.querySelector('button').textContent='검증·수집 중…';">
+    <input name="name" placeholder="소스 이름 예: 디지털데일리" required style="min-width:180px">
+    <input name="url" placeholder="피드 URL (https://…/rss.xml)" required style="min-width:300px">
+    <select name="tier">
+      <option value="T1">T1 정부·공공</option>
+      <option value="T2" selected>T2 언론·전문지</option>
+      <option value="T3">T3 학술</option>
+      <option value="T4">T4 커뮤니티</option>
+    </select>
+    <input name="category" placeholder="분류 예: 언론-IT" style="width:130px">
+    <select name="lang"><option value="ko" selected>한국어</option><option value="en">영어</option></select>
+    <input name="homepage" placeholder="홈페이지 URL (선택)" style="width:200px">
+    <button>추가</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>소스 상태 <span class="sub">config/sources.yaml 직접 편집도 가능 — '지금 수집' 시 자동 반영·이력 기록</span></h2>
+  <table>
+    <tr><th>소스</th><th>등급</th><th>분류</th><th class="num">누적 기사</th><th>최근 수집</th><th>상태</th><th></th></tr>
+    {% for s in rows %}
+    <tr {% if not s.active %}style="opacity:.5"{% endif %}>
+      <td><a href="{{ s.homepage or s.url }}" target="_blank" rel="noopener">{{ s.name }}</a>
+        {% if not s.active %}<span class="small muted">(비활성)</span>{% endif %}</td>
+      <td><span class="tier">{{ s.tier }}</span></td>
+      <td class="small muted">{{ s.category }}</td>
+      <td class="num">{{ s.n_articles }}</td>
+      <td class="small muted">{{ (s.last_run or '—')[:16] }}</td>
+      <td class="small">
+        {% if s.last_status == 'ok' %}<span style="color:var(--good)">정상 (신규 {{ s.last_new }})</span>
+        {% elif s.last_status %}<span style="color:var(--bad)" data-tip="{{ s.last_error or '' }}">⚠ {{ s.last_status }}</span>
+        {% else %}<span class="muted">미수집</span>{% endif %}
+      </td>
+      <td class="no-print">
+        {% if s.active %}
+        <form method="post" action="/sources/{{ s.id }}/delete"
+              onsubmit="return confirm('{{ s.name }} 소스를 삭제할까요? 수집된 기사가 있으면 비활성화되고 이력은 보존됩니다.');">
+          <button class="ghost">삭제</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+<div class="card">
+  <h2>소스 변경 이력 <span class="sub">최근 30건 — 링크 지속 관리 기록</span></h2>
+  <table>
+    <tr><th style="width:150px">일시(UTC)</th><th>소스</th><th>이벤트</th><th>내용</th></tr>
+    {% for h in history %}
+    <tr><td class="small muted">{{ h.at[:16] }}</td><td>{{ h.name }}</td>
+        <td class="small">{{ h.event }}</td><td class="small muted">{{ h.detail or '' }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% set active = 'experts' %}
+{% block title %}강사 후보 — ClippingNews{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>강사 후보 보드</h2>
+  <div class="notice">
+    <b>개인정보 최소화 원칙</b> — 이 보드에는 공개 프로필 페이지 <b>링크</b>와 공개 활동 정보(표시명)만 저장합니다.
+    이메일·전화번호를 입력하면 저장이 거부됩니다. 연락처는 섭외 시점에 프로필 원본 페이지에서 직접 확인하세요.
+  </div>
+  <form method="post" action="/experts/add" class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <input name="display" placeholder="표시명 예: 홍길동 교수(OO대 금융AI)" required style="min-width:230px">
+    <input name="profile_url" placeholder="공개 프로필 URL (https://…)" required style="min-width:260px">
+    <select name="keyword">
+      <option value="">키워드 (선택)</option>
+      {% for k in kws %}<option>{{ k.term }}</option>{% endfor %}
+    </select>
+    <input name="source_url" placeholder="근거 기사 URL (선택)">
+    <input name="note" placeholder="메모 (연락처 입력 금지)">
+    <button>등록</button>
+  </form>
+</div>
+<div class="card">
+  <h2>자동 발견 후보 <span class="sub">실무자·전문가 직군 + 기사에 연락처(이메일/전화)가 언급된 경우만 자동 추출 — 연락처 값은 저장하지 않으므로 근거 기사·원문에서 직접 확인</span></h2>
+  {% if candidates %}
+  <table>
+    <tr><th>발견 내용</th><th>키워드</th><th>근거·프로필 찾기</th><th style="width:340px">처리</th></tr>
+    {% for c in candidates %}
+    <tr>
+      <td>{{ c.name }}
+        <span class="tier">{{ '프로필 링크' if c.kind == 'link' else '기사 언급' }}</span>
+        {% if c.contact_hint %}<span class="tier" style="color:var(--good);border-color:var(--good)">{{ c.contact_hint }} 언급됨</span>{% endif %}
+        <div class="small muted">{{ (c.found_at or '')[:10] }}</div></td>
+      <td class="small">{{ c.keyword or '' }}</td>
+      <td class="small">
+        {% if c.article_url %}<a href="{{ c.article_url }}" target="_blank" rel="noopener" data-tip="{{ c.article_title }}">근거 기사 ↗</a><br>{% endif %}
+        {% if c.kind == 'link' and c.found_url %}
+          <a href="{{ c.found_url }}" target="_blank" rel="noopener">발견된 링크 ↗</a>
+        {% else %}
+          <a href="https://www.google.com/search?q={{ (c.name ~ ' ' ~ (c.keyword or ''))|urlencode }}" target="_blank" rel="noopener">구글 검색 ↗</a> ·
+          <a href="https://search.naver.com/search.naver?query={{ (c.name ~ ' ' ~ (c.keyword or ''))|urlencode }}" target="_blank" rel="noopener">네이버 검색 ↗</a>
+        {% endif %}
+      </td>
+      <td>
+        <form method="post" action="/experts/candidate/{{ c.id }}/promote" style="display:grid;gap:4px">
+          <input name="display" value="{{ c.name }}" required>
+          <input name="profile_url" value="{{ c.found_url or '' }}" placeholder="확인한 공개 프로필 URL (https://…)" required>
+          <div style="display:flex;gap:6px">
+            <button>등록</button>
+            <button class="ghost" formaction="/experts/candidate/{{ c.id }}/dismiss" formnovalidate>무시</button>
+          </div>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted small">검토할 자동 후보가 없습니다. '지금 수집' 후 다시 확인하세요.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>등록된 후보 <span class="sub">{{ rows|length }}명</span></h2>
+  <table>
+    <tr><th>표시명</th><th>키워드</th><th>링크</th><th>메모</th><th style="width:110px">등록일</th><th></th></tr>
+    {% for e in rows %}
+    <tr>
+      <td>{{ e.display }}</td>
+      <td class="small">{% if e.keyword %}{{ e.keyword }}{% endif %}</td>
+      <td class="small"><a href="{{ e.profile_url }}" target="_blank" rel="noopener">프로필 ↗</a>
+        {% if e.source_url %} · <a href="{{ e.source_url }}" target="_blank" rel="noopener">근거 ↗</a>{% endif %}</td>
+      <td class="small muted">{{ e.note or '' }}</td>
+      <td class="small muted">{{ (e.added_at or '')[:10] }}</td>
+      <td><form method="post" action="/experts/{{ e.id }}/delete"><button class="ghost">삭제</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

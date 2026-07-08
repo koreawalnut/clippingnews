@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% set active = 'keywords' %}
+{% block title %}{{ kw.term }} — ClippingNews{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2 style="font-size:20px">{{ kw.term }}
+    <span class="sub">{{ kw.category }}{% if kw.status != 'active' %} · 상태: {{ kw.status }}{% endif %}</span></h2>
+  {% if kw.status == 'active' %}
+  <form method="post" action="/keyword/{{ kw.id }}/recategorize" class="no-print"
+        style="display:flex;gap:6px;align-items:center;margin:8px 0">
+    <label class="small muted">분류 수정</label>
+    <select name="category">
+      {% for g in cat_options %}
+      <optgroup label="{{ g.group }}">
+        {% for c in g.cats %}<option {% if c == kw.category %}selected{% endif %}>{{ c }}</option>{% endfor %}
+      </optgroup>
+      {% endfor %}
+      <option {% if kw.category == '사용자정의' or not kw.category %}selected{% endif %}>사용자정의</option>
+    </select>
+    <button class="ghost" style="padding:2px 10px">변경</button>
+  </form>
+  {% endif %}
+  <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+    <form method="post" action="/keyword/{{ kw.id }}/wiki">
+      <button>위키 노트 {{ '갱신' if note_exists else '생성' }}</button>
+    </form>
+    <form method="post" action="/keyword/{{ kw.id }}/outline" style="display:flex;gap:6px"
+          onsubmit="this.querySelector('button').textContent='생성 중… (LLM 사용 시 수십 초)';">
+      <select name="hours"><option value="2">2시간</option><option value="4" selected>4시간</option><option value="8">8시간</option></select>
+      <button>강의 목차 초안 생성</button>
+    </form>
+  </div>
+  <p class="small muted">목차 초안은 LLM 설정 시 위 <b>AI 개념 정리</b>를 활용해 모듈 세부를 채웁니다(개념 정리가 없으면 자동 생성). 미설정 시 템플릿으로 생성됩니다.</p>
+  {% if note_exists %}<p class="small muted">위키 노트: {{ note_path }} (Obsidian에서 열기)</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>AI 개념 정리
+    <span class="sub">수집 기사 기반 자동 생성
+      {% if kw.concept_updated %} · {{ kw.concept_model }} · {{ (kw.concept_updated or '')[:16] }} UTC{% endif %}
+    </span>
+  </h2>
+  <div class="no-print" style="margin-bottom:8px">
+    {% if llm_ready %}
+    <form method="post" action="/keyword/{{ kw.id }}/concept" style="display:inline"
+          onsubmit="this.querySelector('button').textContent='생성 중… (수십 초 소요)';">
+      <button>{{ '재생성' if kw.concept_md else 'AI로 개념 정리 생성' }}</button>
+    </form>
+    {% else %}
+    <span class="notice" style="display:inline-block">LLM이 설정되지 않았습니다 — <a href="/settings">설정</a>에서 프로바이더를 등록하세요.</span>
+    {% endif %}
+  </div>
+  {% if concept_html %}
+  <div class="concept">{{ concept_html | safe }}</div>
+  {% elif llm_ready %}
+  <p class="muted small">아직 생성된 개념 정리가 없습니다. 버튼을 눌러 생성하세요.</p>
+  {% endif %}
+</div>
+
+<div class="card" id="quiz">
+  <h2>연수 퀴즈
+    <span class="sub">이해도 점검용 4지선다 자동 생성
+      {% if kw.quiz_updated %} · {{ kw.quiz_model }} · {{ (kw.quiz_updated or '')[:16] }} UTC{% endif %}
+    </span>
+  </h2>
+  <div class="no-print" style="margin-bottom:8px">
+    {% if llm_ready %}
+    <form method="post" action="/keyword/{{ kw.id }}/quiz" style="display:flex;gap:6px;align-items:center"
+          onsubmit="this.querySelector('button').textContent='생성 중… (수십 초 소요)';">
+      <select name="n"><option value="3">3문항</option><option value="5" selected>5문항</option><option value="10">10문항</option></select>
+      <button>{{ '퀴즈 재생성' if quiz_html else '퀴즈 생성' }}</button>
+    </form>
+    <p class="small muted" style="margin-top:6px">개념 정리가 있으면 이를 근거로 출제하고(추가 기사 요청 없음), 없으면 수집 기사로 출제합니다.</p>
+    {% else %}
+    <span class="notice" style="display:inline-block">LLM이 설정되지 않았습니다 — <a href="/settings">설정</a>에서 프로바이더를 등록하세요.</span>
+    {% endif %}
+  </div>
+  {% if quiz_html %}
+  <div class="concept">{{ quiz_html | safe }}</div>
+  {% elif llm_ready %}
+  <p class="muted small">아직 생성된 퀴즈가 없습니다. 버튼을 눌러 생성하세요.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>최근 30일 일별 언급</h2>
+  {{ spark_svg | safe }}
+</div>
+
+<div class="grid2">
+  <div class="card">
+    <h2>연관 키워드 <span class="sub">동시 언급 기준 · 최근 90일</span></h2>
+    {% if related %}
+      {% for r in related %}<a class="chip" href="/keyword/{{ r.id }}">{{ r.term }} <span class="muted">{{ r.together }}회</span></a>{% endfor %}
+    {% else %}<p class="muted">동시 언급 데이터가 아직 부족합니다.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>강사 후보 <span class="sub">이 키워드 관련</span></h2>
+    <div class="notice">공개 프로필 링크만 저장합니다. 이메일·전화번호는 저장할 수 없으며, 연락처는 섭외 시 원본 페이지에서 직접 확인하세요.</div>
+    {% if experts %}
+    <table>
+      {% for e in experts %}
+      <tr><td>{{ e.display }}</td>
+          <td class="small"><a href="{{ e.profile_url }}" target="_blank" rel="noopener">프로필 ↗</a>
+            {% if e.source_url %} · <a href="{{ e.source_url }}" target="_blank" rel="noopener">근거 기사 ↗</a>{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted small">아직 없습니다.</p>{% endif %}
+    <form method="post" action="/experts/add" class="no-print" style="display:grid;gap:6px;margin-top:10px">
+      <input type="hidden" name="keyword" value="{{ kw.term }}">
+      <input name="display" placeholder="표시명 예: 홍길동 교수(OO대 금융AI)" required>
+      <input name="profile_url" placeholder="공개 프로필 URL (https://…)" required>
+      <input name="source_url" placeholder="근거 기사 URL (선택)">
+      <input name="note" placeholder="메모 (선택 — 연락처 입력 금지)">
+      <button>후보 등록</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>관련 기사 <span class="sub">최신순 50건</span></h2>
+  <table>
+    <tr><th style="width:90px">발행</th><th>제목</th><th style="width:180px">출처</th></tr>
+    {% for a in articles %}
+    <tr><td class="small muted">{{ (a.published_at or '')[:10] }}</td>
+        <td><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a>
+          {% if a.snippet %}<div class="small muted">{{ a.snippet[:140] }}…</div>{% endif %}</td>
+        <td class="small">{{ a.source_name }} <span class="tier">{{ a.tier }}</span></td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

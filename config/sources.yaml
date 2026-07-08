@@ -1,0 +1,205 @@
+# ClippingNews 소스 레지스트리
+# 웹 '소스' 화면 또는 이 파일 직접 편집으로 관리 (검증: docs/verification-report.md)
+# tier: T1 정부·공공 공식 / T2 언론·전문지 / T3 학술 / T4 커뮤니티(교차검증 필요)
+# 변경 사항은 다음 수집(또는 화면 저장) 때 DB에 반영되고 source_history에 이력이 남음
+
+sources:
+- name: 금융위원회 보도자료
+  url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0111
+  homepage: https://www.fsc.go.kr
+  category: 정부·공공
+  tier: T1
+  lang: ko
+- name: 금융위원회 보도설명
+  url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0112
+  homepage: https://www.fsc.go.kr
+  category: 정부·공공
+  tier: T1
+  lang: ko
+- name: 한국은행 보도자료
+  url: https://www.bok.or.kr/portal/bbs/B0000552/news.rss?menuNo=200690
+  homepage: https://www.bok.or.kr
+  category: 정부·공공
+  tier: T1
+  lang: ko
+- name: 한국은행 통화정책
+  url: https://www.bok.or.kr/portal/bbs/P0000559/news.rss?menuNo=200690
+  homepage: https://www.bok.or.kr
+  category: 정부·공공
+  tier: T1
+  lang: ko
+- name: 한국은행 경제전망
+  url: https://www.bok.or.kr/portal/bbs/P0002359/news.rss?menuNo=200066
+  homepage: https://www.bok.or.kr
+  category: 정부·공공
+  tier: T1
+  lang: ko
+- name: 한국은행 금융안정
+  url: https://www.bok.or.kr/portal/bbs/P0000593/news.rss?menuNo=200068
+  homepage: https://www.bok.or.kr
+  category: 정부·공공
+  tier: T1
+  lang: ko
+- name: 금융위 규정변경예고
+  url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0113
+  homepage: https://www.fsc.go.kr
+  category: 정부·공공-법령
+  tier: T1
+  lang: ko
+  note: 금융 규정 개정·입법 예고
+- name: 금융위 공지사항
+  url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0114
+  homepage: https://www.fsc.go.kr
+  category: 정부·공공-법령
+  tier: T1
+  lang: ko
+- name: 금융감독원 보도자료
+  url: https://www.fss.or.kr/fss/kr/openApi/api/bodoInfo.jsp
+  homepage: https://www.fss.or.kr
+  category: 정부·공공
+  tier: T1
+  lang: ko
+  kind: fss_bodo
+  note: 금감원 Open API(보도자료) — 인증키는 설정 화면에서 등록, 최근 30일 조회
+- name: DART 보도자료
+  url: https://dart.fss.or.kr/info/searchBodo.do
+  homepage: https://dart.fss.or.kr/info/searchBodo.do
+  category: 공시-금감원
+  tier: T1
+  lang: ko
+  kind: dart_bodo
+  note: DART '기업공시 길라잡이' 보도자료 목록 스크랩 — 개별기업 공시 제외, 정책·제도성 보도자료만(월 2~4건)
+- name: 한국경제 부동산
+  url: https://www.hankyung.com/feed/realestate
+  homepage: https://www.hankyung.com
+  category: 언론-부동산
+  tier: T2
+  lang: ko
+- name: 연합인포맥스
+  url: https://news.einfomax.co.kr/rss/allArticle.xml
+  homepage: https://news.einfomax.co.kr
+  category: 언론-금융시장
+  tier: T2
+  lang: ko
+  note: 채권·외환·증권 등 금융시장 전문
+- name: 매일경제 금융
+  url: https://www.mk.co.kr/rss/50300009/
+  homepage: https://www.mk.co.kr
+  category: 언론-금융
+  tier: T2
+  lang: ko
+- name: 매일경제 증권
+  url: https://www.mk.co.kr/rss/50200011/
+  homepage: https://www.mk.co.kr
+  category: 언론-금융
+  tier: T2
+  lang: ko
+- name: 한국경제 증권
+  url: https://www.hankyung.com/feed/finance
+  homepage: https://www.hankyung.com
+  category: 언론-금융
+  tier: T2
+  lang: ko
+- name: 머니투데이 경제
+  url: https://rss.mt.co.kr/mt_news.xml
+  homepage: https://www.mt.co.kr
+  category: 언론-경제
+  tier: T2
+  lang: ko
+- name: 아시아경제 증권
+  url: https://www.asiae.co.kr/rss/stock.htm
+  homepage: https://www.asiae.co.kr
+  category: 언론-금융
+  tier: T2
+  lang: ko
+- name: 연합뉴스 경제
+  url: https://www.yna.co.kr/rss/economy.xml
+  homepage: https://www.yna.co.kr
+  category: 언론-경제
+  tier: T2
+  lang: ko
+- name: 매일경제 경제
+  url: https://www.mk.co.kr/rss/30100041/
+  homepage: https://www.mk.co.kr
+  category: 언론-경제
+  tier: T2
+  lang: ko
+- name: 한국경제 경제
+  url: https://www.hankyung.com/feed/economy
+  homepage: https://www.hankyung.com
+  category: 언론-경제
+  tier: T2
+  lang: ko
+- name: 전자신문 전체
+  url: https://rss.etnews.com/Section901.xml
+  homepage: https://www.etnews.com
+  category: 언론-IT
+  tier: T2
+  lang: ko
+- name: 전자신문 금융
+  url: https://rss.etnews.com/Section903.xml
+  homepage: https://www.etnews.com
+  category: 언론-금융IT
+  tier: T2
+  lang: ko
+- name: AI타임스
+  url: https://www.aitimes.com/rss/allArticle.xml
+  homepage: https://www.aitimes.com
+  category: 언론-AI
+  tier: T2
+  lang: ko
+- name: ZDNet Korea
+  url: https://feeds.feedburner.com/zdkorea
+  homepage: https://zdnet.co.kr
+  category: 언론-IT
+  tier: T2
+  lang: ko
+- name: 보안뉴스
+  url: https://www.boannews.com/media/news_rss.xml
+  homepage: https://www.boannews.com
+  category: 언론-보안
+  tier: T2
+  lang: ko
+- name: Finextra
+  url: https://www.finextra.com/rss/headlines.aspx
+  homepage: https://www.finextra.com
+  category: 해외-핀테크
+  tier: T2
+  lang: en
+- name: MIT Technology Review
+  url: https://www.technologyreview.com/feed/
+  homepage: https://www.technologyreview.com
+  category: 해외-기술
+  tier: T2
+  lang: en
+- name: arXiv cs.AI
+  url: https://rss.arxiv.org/rss/cs.AI
+  homepage: https://arxiv.org
+  category: 학술-AI
+  tier: T3
+  lang: en
+- name: arXiv q-fin.CP
+  url: https://rss.arxiv.org/rss/q-fin.CP
+  homepage: https://arxiv.org
+  category: 학술-금융공학
+  tier: T3
+  lang: en
+- name: Hacker News
+  url: https://hnrss.org/frontpage
+  homepage: https://news.ycombinator.com
+  category: 커뮤니티-글로벌
+  tier: T4
+  lang: en
+- name: GeekNews
+  url: https://feeds.feedburner.com/geeknews-feed
+  homepage: https://news.hada.io
+  category: 커뮤니티-국내
+  tier: T4
+  lang: ko
+- name: Reddit r/fintech
+  url: https://www.reddit.com/r/fintech/.rss
+  homepage: https://www.reddit.com/r/fintech
+  category: 커뮤니티-글로벌
+  tier: T4
+  lang: en
+  note: 속도 제한 엄격 — 수집기가 도메인당 간격을 자동 적용

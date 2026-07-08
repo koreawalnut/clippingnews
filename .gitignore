@@ -1,0 +1,49 @@
+# ─────────────────────────────────────────────────────────────
+# ClippingNews .gitignore
+# 원칙: 수집한 정보와 민감한 정보(비밀키·개인정보)는 커밋하지 않는다.
+#   - 커밋 O: 소스 코드, 소스/용어/카테고리 설정, 문서
+#   - 커밋 X: 수집 DB, 생성된 위키 노트, API 키, Obsidian 로컬 상태
+# ─────────────────────────────────────────────────────────────
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ── 수집 데이터 (기사 메타데이터 DB·로그) ──
+data/
+logs/
+*.log
+
+# ── 민감 정보: API 키 (절대 커밋 금지) ──
+config/llm.yaml
+config/apikeys.yaml
+.env
+*.key
+
+# ── Obsidian 볼트: 수집·생성된 노트 ──
+# 기사 링크·스니펫, 강의기획 초안, 강사 후보 근거 등 수집/개인정보가 담기므로 제외.
+# 폴더 구조는 .gitkeep으로 유지(앱이 자동 생성하지만 볼트를 바로 열 수 있게).
+courseWiki/키워드/*
+courseWiki/강의기획/*
+courseWiki/리포트/*
+!courseWiki/키워드/.gitkeep
+!courseWiki/강의기획/.gitkeep
+!courseWiki/리포트/.gitkeep
+
+# ── Obsidian 로컬 상태(휘발성 UI 캐시) ──
+courseWiki/.obsidian/workspace.json
+courseWiki/.obsidian/workspace-mobile.json
+courseWiki/.obsidian/cache
+courseWiki/.trash/
+
+# ── OS / 편집기 ──
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+
+# 참고: config/terms-custom.yaml, terms-excluded.yaml, sources.yaml 등은
+# 수집 결과가 아니라 재현 가능한 설정이므로 커밋 대상에 포함한다.

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% set active = 'articles' %}
+{% block title %}기사 검색 — ClippingNews{% endblock %}
+{% block content %}
+<div class="card no-print">
+  <form method="get" action="/articles" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <input name="q" value="{{ q }}" placeholder="제목 검색어" style="min-width:220px">
+    <select name="days">
+      {% for d in [1,3,7,14,30,90] %}
+      <option value="{{ d }}" {% if days==d %}selected{% endif %}>최근 {{ d }}일</option>
+      {% endfor %}
+    </select>
+    <select name="source">
+      <option value="0">전체 소스</option>
+      {% for s in sources %}<option value="{{ s.id }}" {% if source==s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select>
+    <button>검색</button>
+  </form>
+</div>
+<div class="card">
+  <h2>검색 결과 <span class="sub">{{ rows|length }}건 (최대 300)</span></h2>
+  <table>
+    <tr><th style="width:90px">발행</th><th>제목</th><th style="width:180px">출처</th></tr>
+    {% for a in rows %}
+    <tr><td class="small muted">{{ (a.published_at or '')[:10] }}</td>
+        <td><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a></td>
+        <td class="small">{{ a.source_name }} <span class="tier">{{ a.tier }}</span></td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

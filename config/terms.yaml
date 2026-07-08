@@ -1,0 +1,409 @@
+# ClippingNews 도메인 용어사전 (금융 × AI × IT)
+# - term: 표준 키워드(위키 노트 제목·트렌드 집계 단위)
+# - aliases: 동의어/표기변형. 한글 포함 별칭은 부분일치, 영문 별칭은 단어경계 일치(대소문자 무시)
+# - 새 용어 추가: 이 파일에 추가하거나, 대시보드의 '후보 키워드'에서 승인(→ terms-custom.yaml에 기록)
+# 주의: 지나치게 짧거나 일반적인 별칭(예: "AI", "IT", "코인" 단독)은 오집계를 유발하므로 넣지 않는다
+
+terms:
+  # ── AI 핵심기술 ─────────────────────────────
+  - term: 생성형 AI
+    category: AI 핵심기술
+    aliases: [생성형AI, 생성 AI, generative AI, GenAI]
+  - term: LLM
+    category: AI 핵심기술
+    aliases: [거대언어모델, 대규모 언어모델, 초거대 언어모델, 대형언어모델, large language model]
+  - term: sLLM
+    category: AI 핵심기술
+    aliases: [소형언어모델, 경량 LLM, small language model, SLM]
+  - term: AI 에이전트
+    category: AI 핵심기술
+    aliases: [에이전틱 AI, 에이전트 AI, AI agent, agentic AI, 멀티에이전트, multi-agent]
+  - term: MCP
+    category: AI 핵심기술
+    aliases: [model context protocol, 모델 컨텍스트 프로토콜]
+  - term: RAG
+    category: AI 핵심기술
+    aliases: [검색증강생성, 검색 증강 생성, retrieval-augmented generation, retrieval augmented generation]
+  - term: 멀티모달
+    category: AI 핵심기술
+    aliases: [multimodal]
+  - term: 파인튜닝
+    category: AI 핵심기술
+    aliases: [fine-tuning, finetuning, 미세조정]
+  - term: 추론 모델
+    category: AI 핵심기술
+    aliases: [reasoning model, 추론형 AI, 리즈닝 모델]
+  - term: 온디바이스 AI
+    category: AI 핵심기술
+    aliases: [on-device AI, 온디바이스AI, 엣지 AI, edge AI]
+  - term: 오픈소스 AI
+    category: AI 핵심기술
+    aliases: [오픈소스 LLM, open-source LLM, open source model, 오픈 웨이트, open weight]
+  - term: 프롬프트 엔지니어링
+    category: AI 핵심기술
+    aliases: [prompt engineering]
+  - term: AI 코딩
+    category: AI 핵심기술
+    aliases: [바이브 코딩, vibe coding, 코딩 어시스턴트, coding assistant, 코파일럿, Copilot, Claude Code, 커서, Cursor]
+  - term: 할루시네이션
+    category: AI 핵심기술
+    aliases: [hallucination, 환각]
+  - term: 벡터DB
+    category: AI 핵심기술
+    aliases: [벡터 데이터베이스, vector database, 임베딩, embedding]
+  - term: 딥러닝
+    category: AI 핵심기술
+    aliases: [deep learning, 심층학습]
+  - term: 강화학습
+    category: AI 핵심기술
+    aliases: [reinforcement learning, RLHF]
+  - term: 연합학습
+    category: AI 핵심기술
+    aliases: [federated learning]
+  - term: 합성데이터
+    category: AI 핵심기술
+    aliases: [synthetic data, 합성 데이터]
+  - term: 파운데이션 모델
+    category: AI 핵심기술
+    aliases: [foundation model, 기반모델]
+  - term: AGI
+    category: AI 핵심기술
+    aliases: [범용인공지능, artificial general intelligence, 초지능, superintelligence]
+  - term: 피지컬 AI
+    category: AI 핵심기술
+    aliases: [physical AI, 휴머노이드, humanoid, 로보틱스, robotics]
+
+  # ── AI 생태계·모델 ─────────────────────────
+  - term: OpenAI·ChatGPT
+    category: AI 생태계
+    aliases: [OpenAI, 오픈AI, ChatGPT, 챗GPT, GPT-5, GPT-4]
+  - term: Claude·Anthropic
+    category: AI 생태계
+    aliases: [Claude, 클로드, Anthropic, 앤스로픽]
+  - term: Gemini·구글
+    category: AI 생태계
+    aliases: [Gemini, 제미나이, 제미니, DeepMind, 딥마인드]
+  - term: DeepSeek
+    category: AI 생태계
+    aliases: [딥시크]
+  - term: 소버린 AI
+    category: AI 생태계
+    aliases: [sovereign AI, 국산 LLM, 국산 AI 모델, 하이퍼클로바, HyperCLOVA, 엑사원, EXAONE, 독자 파운데이션]
+  - term: AI 반도체
+    category: AI 생태계
+    aliases: [AI반도체, NPU, HBM, 엔비디아, NVIDIA, AI 칩, AI chip, 블랙웰, Blackwell]
+  - term: AI 데이터센터
+    category: AI 생태계
+    aliases: [데이터센터, data center, datacenter, IDC]
+
+  # ── AI 금융활용 ────────────────────────────
+  - term: AICC
+    category: AI 금융활용
+    aliases: [AI 콜센터, AI 컨택센터, AI contact center, AI 상담원]
+  - term: 챗봇
+    category: AI 금융활용
+    aliases: [chatbot, AI 상담]
+  - term: 문서 AI
+    category: AI 금융활용
+    aliases: [document AI, IDP, 문서요약 AI, AI-OCR]
+  - term: AI 신용평가
+    category: AI 금융활용
+    aliases: [대안신용평가, alternative credit scoring, 신용평가모형, credit scoring]
+  - term: 로보어드바이저
+    category: AI 금융활용
+    aliases: [robo-advisor, roboadvisor, 로보어드바이져, AI 자산관리]
+  - term: 알고리즘 트레이딩
+    category: AI 금융활용
+    aliases: [algorithmic trading, 퀀트, quant, 시스템트레이딩]
+  - term: AI 은행원
+    category: AI 금융활용
+    aliases: [AI banker, AI 금융비서, 금융 AI 비서, AI 행원]
+
+  # ── AI 규제·윤리 ───────────────────────────
+  - term: AI 기본법
+    category: AI 규제·윤리
+    aliases: [인공지능기본법, AI기본법, 인공지능 기본법, 인공지능 발전과 신뢰 기반 조성]
+  - term: EU AI Act
+    category: AI 규제·윤리
+    aliases: [EU AI법, AI Act]
+  - term: AI 거버넌스
+    category: AI 규제·윤리
+    aliases: [AI governance, AI 리스크 관리, AI 내부통제]
+  - term: AI 윤리
+    category: AI 규제·윤리
+    aliases: [AI ethics, 책임 있는 AI, responsible AI, 신뢰할 수 있는 AI]
+  - term: 설명가능 AI
+    category: AI 규제·윤리
+    aliases: [XAI, explainable AI, 설명가능한 AI]
+  - term: AI 안전
+    category: AI 규제·윤리
+    aliases: [AI safety, AI 안전연구소, AISI]
+  - term: 딥페이크
+    category: AI 규제·윤리
+    aliases: [deepfake, 딥보이스]
+  - term: AI 저작권
+    category: AI 규제·윤리
+    aliases: [AI 학습데이터, AI copyright, 학습데이터 저작권]
+
+  # ── 디지털자산 ─────────────────────────────
+  - term: 스테이블코인
+    category: 디지털자산
+    aliases: [stablecoin, 원화 스테이블코인, USDT, USDC, 테더]
+  - term: CBDC
+    category: 디지털자산
+    aliases: [중앙은행 디지털화폐, 디지털화폐, 프로젝트 한강, digital currency]
+  - term: 가상자산
+    category: 디지털자산
+    aliases: [암호화폐, cryptocurrency, 디지털자산]
+  - term: 비트코인
+    category: 디지털자산
+    aliases: [bitcoin, BTC]
+  - term: 이더리움
+    category: 디지털자산
+    aliases: [ethereum, ETH]
+  - term: 토큰증권
+    category: 디지털자산
+    aliases: [STO, 토큰 증권, security token, 조각투자]
+  - term: RWA 토큰화
+    category: 디지털자산
+    aliases: [RWA, 실물자산 토큰화, real world asset, 자산 토큰화, tokenization, 토큰화]
+  - term: 디파이
+    category: 디지털자산
+    aliases: [DeFi, 탈중앙화 금융]
+  - term: 가상자산 규제
+    category: 디지털자산
+    aliases: [가상자산이용자보호법, 트래블룰, travel rule, 가상자산법, GENIUS Act, 지니어스법, 디지털자산기본법]
+  - term: 커스터디
+    category: 디지털자산
+    aliases: [custody, 디지털자산 수탁]
+  - term: 블록체인
+    category: 디지털자산
+    aliases: [blockchain, 분산원장, DLT]
+
+  # ── 핀테크·금융서비스 ──────────────────────
+  - term: 핀테크
+    category: 핀테크·금융서비스
+    aliases: [fintech]
+  - term: 임베디드 금융
+    category: 핀테크·금융서비스
+    aliases: [embedded finance, BaaS, 서비스형 뱅킹]
+  - term: 마이데이터
+    category: 핀테크·금융서비스
+    aliases: [MyData, 본인신용정보관리업]
+  - term: 오픈뱅킹
+    category: 핀테크·금융서비스
+    aliases: [open banking, 오픈파이낸스, open finance]
+  - term: 인터넷전문은행
+    category: 핀테크·금융서비스
+    aliases: [인터넷은행, 케이뱅크, 카카오뱅크, 토스뱅크, digital bank, 네오뱅크, neobank, 제4인터넷은행]
+  - term: 간편결제
+    category: 핀테크·금융서비스
+    aliases: [애플페이, 삼성페이, 네이버페이, 카카오페이, 토스페이, simple payment]
+  - term: 슈퍼앱
+    category: 핀테크·금융서비스
+    aliases: [super app, 슈퍼 앱]
+  - term: BNPL
+    category: 핀테크·금융서비스
+    aliases: [후불결제, buy now pay later]
+  - term: 크로스보더 결제
+    category: 핀테크·금융서비스
+    aliases: [해외송금, cross-border payment, 국경간 결제]
+  - term: 규제샌드박스
+    category: 핀테크·금융서비스
+    aliases: [혁신금융서비스, regulatory sandbox, 금융규제 샌드박스]
+  - term: 망분리 완화
+    category: 핀테크·금융서비스
+    aliases: [망분리, 망 분리, network separation]
+  - term: ESG 금융
+    category: 핀테크·금융서비스
+    aliases: [ESG, 녹색금융, 기후금융, 지속가능금융]
+  - term: 밸류업
+    category: 핀테크·금융서비스
+    aliases: [기업 밸류업, value-up, 밸류업 프로그램]
+
+  # ── 금융보안·리스크 ────────────────────────
+  - term: 이상거래탐지
+    category: 금융보안·리스크
+    aliases: [FDS, fraud detection, 이상금융거래, 사기탐지]
+  - term: 보이스피싱
+    category: 금융보안·리스크
+    aliases: [전기통신금융사기, voice phishing, 피싱, 스미싱]
+  - term: AML·KYC
+    category: 금융보안·리스크
+    aliases: [자금세탁방지, anti-money laundering, AML, KYC, 고객확인제도]
+  - term: 레그테크
+    category: 금융보안·리스크
+    aliases: [RegTech, 섭테크, SupTech]
+  - term: 사이버보안
+    category: 금융보안·리스크
+    aliases: [cybersecurity, 사이버 보안, 해킹, 랜섬웨어, ransomware, 침해사고, 유출사고]
+  - term: 제로트러스트
+    category: 금융보안·리스크
+    aliases: [zero trust, 제로 트러스트]
+  - term: 양자내성암호
+    category: 금융보안·리스크
+    aliases: [PQC, post-quantum cryptography, 양자보안, 양자암호]
+  - term: 내부통제·책무구조도
+    category: 금융보안·리스크
+    aliases: [책무구조도, 내부통제]
+  - term: 전산장애
+    category: 금융보안·리스크
+    aliases: [시스템 장애, IT 장애, 서비스 장애]
+
+  # ── IT 인프라·데이터 ───────────────────────
+  - term: 클라우드
+    category: IT 인프라·데이터
+    aliases: [cloud, AWS, Azure, SaaS, 클라우드 전환, 금융클라우드, 금융 클라우드]
+  - term: 양자컴퓨팅
+    category: IT 인프라·데이터
+    aliases: [quantum computing, 양자컴퓨터, 퀀텀 컴퓨팅]
+  - term: 코어뱅킹
+    category: IT 인프라·데이터
+    aliases: [core banking, 차세대 시스템, 차세대시스템, 코어뱅킹 시스템]
+  - term: 개인정보보호
+    category: IT 인프라·데이터
+    aliases: [개인정보보호법, PIPA, 개인정보 유출, 개인정보위]
+  - term: 가명정보
+    category: IT 인프라·데이터
+    aliases: [가명처리, 데이터 결합, 가명 정보]
+  - term: 데이터 거버넌스
+    category: IT 인프라·데이터
+    aliases: [data governance, 데이터 품질, 데이터 관리체계]
+  - term: 디지털 전환
+    category: IT 인프라·데이터
+    aliases: [디지털전환, digital transformation, AI 전환, AI transformation]
+
+  # ── 통화·거시경제 ──────────────────────────
+  - term: 기준금리
+    category: 통화·거시경제
+    aliases: [정책금리, 금통위, 금융통화위원회, base rate, policy rate, 금리 인하, 금리 인상, 금리 동결]
+  - term: 물가·인플레이션
+    category: 통화·거시경제
+    aliases: [소비자물가, CPI, 인플레이션, inflation, 디스인플레이션, 물가상승률, 근원물가]
+  - term: 환율·외환
+    category: 통화·거시경제
+    aliases: [원달러, 원/달러, 환율, exchange rate, 외환시장, 외환보유액, 달러 강세, 원화 약세, 킹달러]
+  - term: 경제성장률
+    category: 통화·거시경제
+    aliases: [GDP, 성장률, 경제전망, economic growth, 잠재성장률, 경기침체, recession, 스태그플레이션]
+  - term: 국채·채권금리
+    category: 통화·거시경제
+    aliases: [국고채, 국채금리, 채권금리, 장단기 금리차, 미국 국채, treasury, 금리 역전]
+  - term: 가계부채
+    category: 통화·거시경제
+    aliases: [가계대출, household debt, 가계신용, 부채비율]
+  - term: 무역수지·경상수지
+    category: 통화·거시경제
+    aliases: [경상수지, 무역수지, 수출입, trade balance, current account]
+  - term: 관세·통상
+    category: 통화·거시경제
+    aliases: [관세, tariff, 통상, 무역전쟁, trade war, 상호관세]
+
+  # ── 자본시장·투자 ──────────────────────────
+  - term: 코스피·증시
+    category: 자본시장·투자
+    aliases: [코스피, KOSPI, 코스닥, KOSDAQ, 증시, 주식시장, stock market, 지수]
+  - term: 미국증시
+    category: 자본시장·투자
+    aliases: [나스닥, NASDAQ, S&P500, 다우, 뉴욕증시, 월가, Wall Street]
+  - term: IPO·상장
+    category: 자본시장·투자
+    aliases: [기업공개, IPO, 신규상장, 상장, 공모주, 청약]
+  - term: ETF
+    category: 자본시장·투자
+    aliases: [상장지수펀드, exchange traded fund, 액티브 ETF]
+  - term: 배당·주주환원
+    category: 자본시장·투자
+    aliases: [배당, dividend, 자사주, 주주환원, 자사주 소각, buyback]
+  - term: 공매도
+    category: 자본시장·투자
+    aliases: [short selling, 공매도 재개, 무차입 공매도]
+  - term: 사모펀드·PEF
+    category: 자본시장·투자
+    aliases: [사모펀드, PEF, private equity, 헤지펀드, hedge fund, 벤처투자, VC]
+  - term: 부동산PF
+    category: 자본시장·투자
+    aliases: [부동산 프로젝트파이낸싱, PF, 프로젝트파이낸싱, 부동산금융, 브릿지론]
+  - term: 채권시장
+    category: 자본시장·투자
+    aliases: [회사채, 여전채, 크레딧, credit, 신용스프레드, 자금조달]
+  - term: 연기금·기관투자
+    category: 자본시장·투자
+    aliases: [국민연금, 연기금, 기관투자자, pension fund, 스튜어드십]
+
+  # ── 은행·여신 ─────────────────────────────
+  - term: 예대금리차
+    category: 은행·여신
+    aliases: [예대마진, 예대금리, 대출금리, 예금금리, 순이자마진, NIM]
+  - term: 연체율·부실
+    category: 은행·여신
+    aliases: [연체율, 부실채권, NPL, 고정이하여신, 대손충당금, 건전성]
+  - term: DSR·대출규제
+    category: 은행·여신
+    aliases: [DSR, 총부채원리금상환비율, LTV, DTI, 스트레스 DSR, 대출한도, 대출 규제]
+  - term: 정책금융
+    category: 은행·여신
+    aliases: [정책자금, 서민금융, 정책모기지, 보금자리론, 디딤돌대출, 정책서민금융]
+  - term: 자영업자·소상공인 금융
+    category: 은행·여신
+    aliases: [소상공인, 자영업자 대출, 채무조정, 새출발기금, 소상공인 금융]
+  - term: 은행 지배구조
+    category: 은행·여신
+    aliases: [금융지주, 지배구조, 이사회, 회장 선임, 지주 회장]
+
+  # ── 보험·연금 ─────────────────────────────
+  - term: IFRS17·킥스
+    category: 보험·연금
+    aliases: [IFRS17, 새 회계기준, K-ICS, 킥스, 지급여력비율, 보험부채]
+  - term: 퇴직연금
+    category: 보험·연금
+    aliases: [퇴직연금, IRP, DC형, DB형, 연금저축, 디폴트옵션, 사전지정운용]
+  - term: 실손보험
+    category: 보험·연금
+    aliases: [실손의료보험, 실손보험, 4세대 실손, 비급여, 보험료 인상]
+  - term: 연금개혁
+    category: 보험·연금
+    aliases: [국민연금 개혁, 연금개혁, 노후소득, 소득대체율, 보험료율]
+
+  # ── 금융규제·감독 ──────────────────────────
+  - term: 금융소비자보호
+    category: 금융규제·감독
+    aliases: [금소법, 금융소비자보호법, 불완전판매, 소비자보호, 민원]
+  - term: 자본규제·바젤
+    category: 금융규제·감독
+    aliases: [바젤, Basel, BIS비율, 자본비율, 보통주자본비율, CET1, 건전성 규제]
+  - term: ELS·파생결합상품
+    category: 금융규제·감독
+    aliases: [ELS, 주가연계증권, 홍콩 ELS, DLF, 파생결합, 불완전판매 배상]
+  - term: 금융세제
+    category: 금융규제·감독
+    aliases: [금융투자소득세, 금투세, 배당소득세, 상속세, 증권거래세, ISA]
+  - term: 지배구조법·내부통제
+    category: 금융규제·감독
+    aliases: [금융회사 지배구조법, 내부통제, 책무구조도, 준법감시]
+  - term: 금융법 개정
+    category: 금융규제·감독
+    aliases: [자본시장법, 은행법, 보험업법, 전자금융거래법, 전금법, 금산분리, 정무위, 법 개정안, 입법예고]
+  - term: 금융규제 완화
+    category: 금융규제·감독
+    aliases: [규제개혁, 규제완화, 그림자규제, 규제혁신, 한시적 규제유예]
+
+  # ── 부동산·주택 ────────────────────────────
+  - term: 주택시장
+    category: 부동산·주택
+    aliases: [집값, 주택가격, 아파트값, 부동산 시장, 매매가, 주택경기]
+  - term: 전월세
+    category: 부동산·주택
+    aliases: [전세, 월세, 전셋값, 임대차, 임대차2법, 전월세]
+  - term: 청약·분양
+    category: 부동산·주택
+    aliases: [청약, 분양, 청약통장, 분양가, 분양가상한제, 미분양]
+  - term: 주택담보대출
+    category: 부동산·주택
+    aliases: [주담대, 주택담보대출, 특례보금자리, 보금자리론, 디딤돌대출, 주택대출]
+  - term: 전세사기
+    category: 부동산·주택
+    aliases: [전세사기, 역전세, 깡통전세, 보증사고, 전세보증]
+  - term: 재건축·재개발
+    category: 부동산·주택
+    aliases: [재건축, 재개발, 정비사업, 리모델링, 도시정비]

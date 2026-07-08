@@ -1,0 +1,6 @@
+{% import "_kwmacros.html" as km %}
+{%- if kind == 'active' -%}
+{% for r in rows %}{{ km.active_row(r) }}{% endfor %}
+{%- else -%}
+{% for c in rows %}{{ km.candidate_row(c, cat_options) }}{% endfor %}
+{%- endif -%}

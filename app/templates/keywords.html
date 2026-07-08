@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "_kwmacros.html" as km %}
+{% set active = 'keywords' %}
+{% block title %}키워드 — ClippingNews{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>활성 키워드 <span class="sub">30일 언급 순 · 행 클릭 시 상세 · 분류 수정은 상세 화면에서</span>
+    <span class="sub">전체 {{ active_total }}개</span></h2>
+  <table>
+    <thead><tr><th>키워드</th><th>분류</th><th class="num">7일</th><th class="num">30일</th><th style="width:70px">제외</th></tr></thead>
+    <tbody id="active-body">
+      {% for r in rows %}{{ km.active_row(r) }}{% endfor %}
+    </tbody>
+  </table>
+  {% if active_total > rows|length %}
+  <div class="no-print" style="text-align:center;margin-top:10px">
+    <button class="ghost" data-kind="active" data-offset="{{ rows|length }}"
+            data-total="{{ active_total }}" data-page="{{ page }}" onclick="loadMore(this)">더 보기 ({{ active_total - rows|length }}개 남음)</button>
+  </div>
+  {% endif %}
+  <p class="small muted">분류 수정은 키워드 상세 화면에서 할 수 있습니다. 제외하면 사전 매칭 대상에서 빠지고(집계 사라짐) 아래 후보 목록으로 되돌아갑니다. 후보에서 다시 승인하면 복구됩니다.</p>
+</div>
+
+<div class="card">
+  <h2>후보 키워드 <span class="sub">자동 발견 — 승인하면 용어사전(terms-custom.yaml)에 추가되고 전체 재분석 · 근거 기사로 포함 여부·분류 판단</span>
+    <span class="sub">전체 {{ cand_total }}개</span></h2>
+  {% if candidates %}
+  <table>
+    <thead><tr><th style="width:160px">후보 · 근거</th><th>최근 기사(포함/분류 판단용)</th><th style="width:300px">처리</th></tr></thead>
+    <tbody id="candidate-body">
+      {% for c in candidates %}{{ km.candidate_row(c, cat_options) }}{% endfor %}
+    </tbody>
+  </table>
+  {% if cand_total > candidates|length %}
+  <div class="no-print" style="text-align:center;margin-top:10px">
+    <button class="ghost" data-kind="candidate" data-offset="{{ candidates|length }}"
+            data-total="{{ cand_total }}" data-page="{{ cand_page }}" onclick="loadMore(this)">더 보기 ({{ cand_total - candidates|length }}개 남음)</button>
+  </div>
+  {% endif %}
+  {% else %}<p class="muted">검토할 후보가 없습니다. 대시보드에서 '지금 수집'을 실행해 보세요.</p>{% endif %}
+</div>
+
+<script>
+async function loadMore(btn) {
+  const kind = btn.dataset.kind, off = +btn.dataset.offset;
+  const total = +btn.dataset.total, page = +btn.dataset.page;
+  btn.disabled = true; const label = btn.textContent; btn.textContent = '불러오는 중…';
+  try {
+    const res = await fetch(`/keywords/more?kind=${kind}&offset=${off}`);
+    if (!res.ok) throw new Error(res.status);
+    document.getElementById(kind + '-body').insertAdjacentHTML('beforeend', await res.text());
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '다시 시도'; return;
+  }
+  const next = off + page;
+  if (next >= total) { btn.remove(); return; }
+  btn.dataset.offset = next; btn.disabled = false;
+  btn.textContent = `더 보기 (${total - next}개 남음)`;
+}
+</script>
+{% endblock %}

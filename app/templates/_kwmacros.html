@@ -1,0 +1,45 @@
+{# 키워드 행 매크로 — 초기 렌더와 '더 보기' 조각이 동일 마크업을 공유 #}
+
+{% macro cat_select(groups, selected) -%}
+  {% for g in groups %}
+  <optgroup label="{{ g.group }}">
+    {% for c in g.cats %}<option {% if c == selected %}selected{% endif %}>{{ c }}</option>{% endfor %}
+  </optgroup>
+  {% endfor %}
+  <option {% if selected == '사용자정의' or not selected %}selected{% endif %}>사용자정의</option>
+{%- endmacro %}
+
+{% macro active_row(r) -%}
+<tr>
+  <td><a href="/keyword/{{ r.id }}">{{ r.term }}</a></td>
+  <td class="small muted">{{ r.category }}</td>
+  <td class="num">{{ r.m7 }}</td><td class="num">{{ r.m30 }}</td>
+  <td>
+    <form method="post" action="/keyword/{{ r.id }}/exclude" style="display:inline"
+          onsubmit="return confirm('{{ r.term }} 키워드를 제외할까요?\n집계에서 빠지고 후보 키워드로 되돌아갑니다.')">
+      <button class="ghost" style="padding:2px 8px">제외</button>
+    </form>
+  </td>
+</tr>
+{%- endmacro %}
+
+{% macro candidate_row(c, cat_options) -%}
+<tr>
+  <td><strong>{{ c.term }}</strong><div class="small muted">{{ c.note }}</div></td>
+  <td class="small">
+    {% if c.examples %}
+      {% for a in c.examples %}
+      <div><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a>
+        <span class="muted">— {{ a.source_name }} <span class="tier">{{ a.tier }}</span> {{ (a.published_at or '')[:10] }}</span></div>
+      {% endfor %}
+    {% else %}<span class="muted">제목 일치 기사 없음(스니펫에서 탐지)</span>{% endif %}
+  </td>
+  <td>
+    <form method="post" action="/keyword/{{ c.id }}/approve" style="display:inline">
+      <select name="category">{{ cat_select(cat_options, none) }}</select>
+      <button>승인</button>
+    </form>
+    <form method="post" action="/keyword/{{ c.id }}/archive" style="display:inline"><button class="ghost">무시</button></form>
+  </td>
+</tr>
+{%- endmacro %}
