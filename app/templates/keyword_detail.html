@@ -27,11 +27,16 @@
     </form>
     <form method="post" action="/keyword/{{ kw.id }}/outline" style="display:flex;gap:6px"
           onsubmit="this.querySelector('button').textContent='생성 중… (LLM 사용 시 수십 초)';">
-      <select name="hours"><option value="2">2시간</option><option value="4" selected>4시간</option><option value="8">8시간</option></select>
+      <select name="hours" id="outline-hours"><option value="2">2시간</option><option value="4" selected>4시간</option><option value="8">8시간</option></select>
       <button>강의 목차 초안 생성</button>
+      <button type="button" class="ghost" title="목차 초안을 생성(옵시디언 저장 포함)하고 DOCX로 다운로드"
+              onclick="location.href='/keyword/{{ kw.id }}/outline/download?fmt=docx&hours='+document.getElementById('outline-hours').value">DOCX ↓</button>
+      <button type="button" class="ghost" title="목차 초안을 생성(옵시디언 저장 포함)하고 HWPX로 다운로드"
+              onclick="location.href='/keyword/{{ kw.id }}/outline/download?fmt=hwpx&hours='+document.getElementById('outline-hours').value">HWPX ↓</button>
     </form>
   </div>
-  <p class="small muted">목차 초안은 LLM 설정 시 위 <b>AI 개념 정리</b>를 활용해 모듈 세부를 채웁니다(개념 정리가 없으면 자동 생성). 미설정 시 템플릿으로 생성됩니다.</p>
+  <p class="small muted">목차 초안은 LLM 설정 시 위 <b>AI 개념 정리</b>를 활용해 모듈 세부를 채웁니다(개념 정리가 없으면 자동 생성). 미설정 시 템플릿으로 생성됩니다.
+  DOCX/HWPX 다운로드 시에도 옵시디언(courseWiki/강의기획)에 md가 함께 저장됩니다.</p>
   {% if note_exists %}<p class="small muted">위키 노트: {{ note_path }} (Obsidian에서 열기)</p>{% endif %}
 </div>
 

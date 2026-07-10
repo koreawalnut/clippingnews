@@ -9,7 +9,7 @@
   python -m app wiki               # 위키 노트 일괄 생성/갱신
   python -m app outline --term 스테이블코인 --hours 4
   python -m app report --days 7
-  python -m app serve --port 8800
+  python -m app serve --port 8800 [--reload] [--restart]
   python -m app run                # collect→analyze→discover→wiki 일괄 실행
 """
 from __future__ import annotations
@@ -18,6 +18,30 @@ import argparse
 import sys
 
 from . import collector, curriculum, db, keywords, report, wiki
+
+
+def _kill_port(port: int) -> int:
+    """지정 포트를 LISTEN 중인 프로세스를 강제 종료하고 종료 수를 반환 (Windows/Linux)."""
+    import os
+    import subprocess
+    me, killed = str(os.getpid()), 0
+    if sys.platform == "win32":
+        out = subprocess.run(["netstat", "-ano", "-p", "tcp"],
+                             capture_output=True, text=True).stdout
+        pids = {parts[4] for line in out.splitlines()
+                if len(parts := line.split()) >= 5
+                and parts[3] == "LISTENING" and parts[1].endswith(f":{port}")}
+        for pid in pids - {me, "0"}:
+            subprocess.run(["taskkill", "/PID", pid, "/F"], capture_output=True)
+            killed += 1
+    else:
+        out = subprocess.run(["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"],
+                             capture_output=True, text=True).stdout
+        for pid in out.split():
+            if pid != me:
+                subprocess.run(["kill", "-9", pid], capture_output=True)
+                killed += 1
+    return killed
 
 
 def main() -> int:
@@ -38,6 +62,8 @@ def main() -> int:
     pr.add_argument("--days", type=int, default=7)
     ps = sub.add_parser("serve")
     ps.add_argument("--port", type=int, default=8800)
+    ps.add_argument("--reload", action="store_true", help="코드 변경 시 자동 재시작 (개발용)")
+    ps.add_argument("--restart", action="store_true", help="포트를 점유한 기존 서버를 강제 종료 후 시작")
     sub.add_parser("run")
     args = p.parse_args()
 
@@ -67,7 +93,14 @@ def main() -> int:
         wiki.write_all_notes(conn)
     elif args.cmd == "serve":
         import uvicorn
-        uvicorn.run("app.web:app", host="0.0.0.0", port=args.port, log_level="warning")
+        if args.restart:
+            n = _kill_port(args.port)
+            if n:
+                import time
+                print(f"[serve] 포트 {args.port} 점유 프로세스 {n}개 강제 종료")
+                time.sleep(1)  # OS의 포트 해제 대기
+        uvicorn.run("app.web:app", host="0.0.0.0", port=args.port, log_level="warning",
+                    reload=args.reload)
     conn.close()
     return 0
 

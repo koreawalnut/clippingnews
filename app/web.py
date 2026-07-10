@@ -11,12 +11,12 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 import markdown as md
 
-from . import charts, curriculum, db, experts_auto, keywords, llm, report, wiki
+from . import charts, curriculum, db, experts_auto, export, keywords, llm, report, wiki
 
 app = FastAPI(title="ClippingNews")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -299,6 +299,29 @@ def make_outline(kid: int, hours: int = Form(4)):
     try:
         p = curriculum.generate_outline(conn, kid, hours=hours)
         return RedirectResponse(f"/keyword/{kid}?msg={quote('목차 초안 생성: ' + (p or '실패'))}", status_code=303)
+    finally:
+        conn.close()
+
+
+@app.get("/keyword/{kid}/outline/download")
+def outline_download(kid: int, fmt: str = "docx", hours: int = 4):
+    """목차 초안을 생성(옵시디언 md 저장 포함)하고 DOCX/HWPX로 즉시 다운로드."""
+    conn = conn_dep()
+    try:
+        p = curriculum.generate_outline(conn, kid, hours=hours)
+        if not p:
+            return RedirectResponse(f"/keyword/{kid}?msg={quote('목차 초안 생성 실패')}", status_code=303)
+        md_text = Path(p).read_text(encoding="utf-8")
+        stem = Path(p).stem
+        if fmt == "hwpx":
+            data, media = export.to_hwpx(md_text, title=stem), "application/hwp+zip"
+        else:
+            fmt = "docx"
+            data = export.to_docx(md_text)
+            media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        headers = {"Content-Disposition":
+                   f"attachment; filename=\"outline.{fmt}\"; filename*=UTF-8''{quote(stem)}.{fmt}"}
+        return Response(content=data, media_type=media, headers=headers)
     finally:
         conn.close()
 
