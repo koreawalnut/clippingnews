@@ -3,6 +3,25 @@
 {% block title %}강사 후보 — ClippingNews{% endblock %}
 {% block content %}
 <div class="card">
+  <h2>키워드로 강사 소싱 <span class="sub">섭외 가능성 높은 소스(강연이력·저서·링크드인·연구기관·유튜브)로 한 번에 검색 — 공개 프로필 링크를 아래 보드에 등록</span></h2>
+  <form method="get" action="/experts" class="no-print" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <input name="q" value="{{ q or '' }}" placeholder="키워드 예: 스테이블코인, 토큰증권, 생성형 AI" style="min-width:260px" list="kwlist">
+    <datalist id="kwlist">{% for k in kws %}<option value="{{ k.term }}">{% endfor %}</datalist>
+    <button>강사 소싱 검색</button>
+  </form>
+  {% if q and expert_search %}
+  <div style="margin-top:10px">
+    <div class="small muted" style="margin-bottom:6px">"{{ q }}" 강사 후보 찾기 — 검색 결과의 <b>공개 프로필 링크</b>를 복사해 아래 보드에 등록하세요(개인정보는 저장하지 않음).</div>
+    {% for s in expert_search %}
+    <a class="chip" href="{{ s.url }}" target="_blank" rel="noopener" style="text-decoration:none" data-tip="{{ s.tip }}">{{ s.label }} ↗</a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="small muted" style="margin-top:8px">키워드를 입력하면 <b>강연·세미나 이력 · 저서(교보문고·예스24) · 링크드인 실무자 · 연구기관 저자 · 유튜브 강연 · 학술</b> 검색 링크를 한 번에 만들어 드립니다. (링크드인 등은 직접 스크래핑하지 않고 검색으로 이동합니다.)</p>
+  {% endif %}
+</div>
+
+<div class="card">
   <h2>강사 후보 보드</h2>
   <div class="notice">
     <b>개인정보 최소화 원칙</b> — 이 보드에는 공개 프로필 페이지 <b>링크</b>와 공개 활동 정보(표시명)만 저장합니다.
@@ -21,25 +40,18 @@
   </form>
 </div>
 <div class="card">
-  <h2>자동 발견 후보 <span class="sub">실무자·전문가 직군 + 기사에 연락처(이메일/전화)가 언급된 경우만 자동 추출 — 연락처 값은 저장하지 않으므로 근거 기사·원문에서 직접 확인</span></h2>
+  <h2>피드에서 발견된 프로필 링크
+    <span class="sub">수집한 RSS 요약 속 '강사·연사·프로필' 앵커 링크 — 세미나 연사 페이지 등. 검토 후 보드에 등록</span></h2>
   {% if candidates %}
   <table>
-    <tr><th>발견 내용</th><th>키워드</th><th>근거·프로필 찾기</th><th style="width:340px">처리</th></tr>
+    <tr><th>발견 내용</th><th>키워드</th><th>링크</th><th style="width:340px">처리</th></tr>
     {% for c in candidates %}
     <tr>
-      <td>{{ c.name }}
-        <span class="tier">{{ '프로필 링크' if c.kind == 'link' else '기사 언급' }}</span>
-        {% if c.contact_hint %}<span class="tier" style="color:var(--good);border-color:var(--good)">{{ c.contact_hint }} 언급됨</span>{% endif %}
-        <div class="small muted">{{ (c.found_at or '')[:10] }}</div></td>
+      <td>{{ c.name }}<div class="small muted">{{ (c.found_at or '')[:10] }}</div></td>
       <td class="small">{{ c.keyword or '' }}</td>
       <td class="small">
-        {% if c.article_url %}<a href="{{ c.article_url }}" target="_blank" rel="noopener" data-tip="{{ c.article_title }}">근거 기사 ↗</a><br>{% endif %}
-        {% if c.kind == 'link' and c.found_url %}
-          <a href="{{ c.found_url }}" target="_blank" rel="noopener">발견된 링크 ↗</a>
-        {% else %}
-          <a href="https://www.google.com/search?q={{ (c.name ~ ' ' ~ (c.keyword or ''))|urlencode }}" target="_blank" rel="noopener">구글 검색 ↗</a> ·
-          <a href="https://search.naver.com/search.naver?query={{ (c.name ~ ' ' ~ (c.keyword or ''))|urlencode }}" target="_blank" rel="noopener">네이버 검색 ↗</a>
-        {% endif %}
+        {% if c.found_url %}<a href="{{ c.found_url }}" target="_blank" rel="noopener">발견된 링크 ↗</a><br>{% endif %}
+        {% if c.article_url %}<a href="{{ c.article_url }}" target="_blank" rel="noopener" data-tip="{{ c.article_title }}">근거 기사 ↗</a>{% endif %}
       </td>
       <td>
         <form method="post" action="/experts/candidate/{{ c.id }}/promote" style="display:grid;gap:4px">
@@ -54,7 +66,7 @@
     </tr>
     {% endfor %}
   </table>
-  {% else %}<p class="muted small">검토할 자동 후보가 없습니다. '지금 수집' 후 다시 확인하세요.</p>{% endif %}
+  {% else %}<p class="muted small">발견된 프로필 링크가 없습니다. 강사 발굴은 위 <b>키워드로 강사 소싱</b> 검색을 활용하세요.</p>{% endif %}
 </div>
 
 <div class="card">

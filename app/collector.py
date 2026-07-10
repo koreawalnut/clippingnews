@@ -253,14 +253,8 @@ def fetch_source(conn, source) -> tuple[str, int, int, str | None]:
             (source["id"], title, link, url_hash, published, snippet, now),
         )
         new += cur.rowcount
-        if cur.rowcount:  # 새 기사에서 강사 후보 자동 추출(실무자+연락처 언급 조건)
+        if cur.rowcount:  # RSS 요약 속 프로필성 앵커(강사·연사·프로필) 링크만 후보로 저장
             experts_auto.process_links(conn, cur.lastrowid, raw_summary)
-            # 요약 전문(300자 컷 이전) 기준으로 스캔해야 뒤쪽의 연락처 언급을 놓치지 않는다
-            full_text = f"{title} {_WS_RE.sub(' ', _TAG_RE.sub(' ', raw_summary)).strip()}"
-            experts_auto.process_mentions(conn, cur.lastrowid, full_text)
-            if source["tier"] == "T1":
-                # 보도자료(공공누리) 원문에서 발제자·담당자 등 실무자 추출 — 본문은 저장하지 않음
-                experts_auto.scan_t1_page(conn, cur.lastrowid, link)
     conn.execute(
         "INSERT INTO fetch_log(source_id,run_at,status,http_status,items_found,items_new) "
         "VALUES(?,?,?,?,?,?)",

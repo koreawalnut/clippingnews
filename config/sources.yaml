@@ -40,6 +40,13 @@ sources:
   category: 정부·공공
   tier: T1
   lang: ko
+- name: 한국은행 경제연구
+  url: https://www.bok.or.kr/portal/bbs/B0000217/news.rss?menuNo=200438
+  homepage: https://www.bok.or.kr
+  category: 연구·학술
+  tier: T1
+  lang: ko
+  note: 한국은행 경제연구·강의 시리즈 — 금융·거시 주제 보강(국내 연구진)
 - name: 금융위 규정변경예고
   url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0113
   homepage: https://www.fsc.go.kr

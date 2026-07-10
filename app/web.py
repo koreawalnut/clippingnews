@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 import markdown as md
 
-from . import charts, curriculum, db, keywords, llm, report, wiki
+from . import charts, curriculum, db, experts_auto, keywords, llm, report, wiki
 
 app = FastAPI(title="ClippingNews")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -194,6 +194,7 @@ def keyword_detail(request: Request, kid: int, msg: str = ""):
             "note_exists": note_path.exists(), "note_path": str(note_path),
             "concept_html": concept_html, "quiz_html": quiz_html, "llm_ready": llm_ready,
             "cat_options": db.category_options(),
+            "expert_search": experts_auto.sourcing_links(kw["term"]),
         })
     finally:
         conn.close()
@@ -375,7 +376,7 @@ def articles_page(request: Request, q: str = "", days: int = 7, source: int = 0)
 
 
 @app.get("/experts", response_class=HTMLResponse)
-def experts_page(request: Request, msg: str = ""):
+def experts_page(request: Request, msg: str = "", q: str = ""):
     conn = conn_dep()
     try:
         rows = conn.execute("SELECT * FROM experts ORDER BY added_at DESC").fetchall()
@@ -386,7 +387,8 @@ def experts_page(request: Request, msg: str = ""):
                WHERE c.status='new' ORDER BY c.id DESC LIMIT 100""").fetchall()
         return templates.TemplateResponse(request, "experts.html",
                                           {"rows": rows, "kws": kws, "candidates": candidates,
-                                           "quote": quote, "msg": msg})
+                                           "quote": quote, "msg": msg, "q": q,
+                                           "expert_search": experts_auto.sourcing_links(q)})
     finally:
         conn.close()
 

@@ -98,6 +98,12 @@
   <div class="card">
     <h2>강사 후보 <span class="sub">이 키워드 관련</span></h2>
     <div class="notice">공개 프로필 링크만 저장합니다. 이메일·전화번호는 저장할 수 없으며, 연락처는 섭외 시 원본 페이지에서 직접 확인하세요.</div>
+    {% if expert_search %}
+    <div class="no-print" style="margin:8px 0">
+      <div class="small muted" style="margin-bottom:4px">"{{ kw.term }}" 강사 소싱(검색 결과의 공개 프로필 링크를 아래에 등록):</div>
+      {% for s in expert_search %}<a class="chip" href="{{ s.url }}" target="_blank" rel="noopener" style="text-decoration:none" data-tip="{{ s.tip }}">{{ s.label }} ↗</a>{% endfor %}
+    </div>
+    {% endif %}
     {% if experts %}
     <table>
       {% for e in experts %}

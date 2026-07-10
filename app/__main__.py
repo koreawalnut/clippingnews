@@ -9,7 +9,6 @@
   python -m app wiki               # 위키 노트 일괄 생성/갱신
   python -m app outline --term 스테이블코인 --hours 4
   python -m app report --days 7
-  python -m app scan-experts --days 30   # 기존 기사에서 강사 후보 소급 추출
   python -m app serve --port 8800
   python -m app run                # collect→analyze→discover→wiki 일괄 실행
 """
@@ -18,7 +17,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import collector, curriculum, db, experts_auto, keywords, report, wiki
+from . import collector, curriculum, db, keywords, report, wiki
 
 
 def main() -> int:
@@ -37,10 +36,6 @@ def main() -> int:
     po.add_argument("--hours", type=int, default=4, choices=[2, 4, 8])
     pr = sub.add_parser("report")
     pr.add_argument("--days", type=int, default=7)
-    pe = sub.add_parser("scan-experts")
-    pe.add_argument("--days", type=int, default=30)
-    pe.add_argument("--t1", action="store_true", help="T1 보도자료 원문 페이지도 스캔(페이지당 fetch, 느림)")
-    pe.add_argument("--limit", type=int, default=60, help="--t1 원문 스캔 최대 페이지 수")
     ps = sub.add_parser("serve")
     ps.add_argument("--port", type=int, default=8800)
     sub.add_parser("run")
@@ -65,10 +60,6 @@ def main() -> int:
         curriculum.generate_outline(conn, row["id"], hours=args.hours)
     elif args.cmd == "report":
         report.write_report_md(conn, days=args.days)
-    elif args.cmd == "scan-experts":
-        experts_auto.backfill(conn, days=args.days)
-        if args.t1:
-            experts_auto.backfill_t1(conn, days=args.days, limit=args.limit)
     elif args.cmd == "run":
         collector.collect_all(conn)
         keywords.analyze(conn)
