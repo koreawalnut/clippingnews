@@ -10,6 +10,7 @@
   python -m app outline --term 스테이블코인 --hours 4
   python -m app report --days 7
   python -m app serve --port 8800 [--reload] [--restart]
+                                   # 서버 가동 중 매일 09:00 자동 수집(run) 실행
   python -m app run                # collect→analyze→discover→wiki 일괄 실행
 """
 from __future__ import annotations

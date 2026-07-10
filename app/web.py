@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -16,9 +17,16 @@ from fastapi.templating import Jinja2Templates
 
 import markdown as md
 
-from . import charts, curriculum, db, experts_auto, export, keywords, llm, report, wiki
+from . import charts, curriculum, db, experts_auto, export, keywords, llm, report, scheduler, wiki
 
-app = FastAPI(title="ClippingNews")
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    scheduler.start()  # 매일 아침 9시 자동 수집
+    yield
+
+
+app = FastAPI(title="ClippingNews", lifespan=_lifespan)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
