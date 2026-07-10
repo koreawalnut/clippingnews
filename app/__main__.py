@@ -67,7 +67,7 @@ def main() -> int:
         wiki.write_all_notes(conn)
     elif args.cmd == "serve":
         import uvicorn
-        uvicorn.run("app.web:app", host="127.0.0.1", port=args.port, log_level="warning")
+        uvicorn.run("app.web:app", host="0.0.0.0", port=args.port, log_level="warning")
     conn.close()
     return 0
 
