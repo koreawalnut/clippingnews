@@ -1,0 +1,7 @@
+feedparser
+fastapi
+uvicorn[standard]
+jinja2
+pyyaml
+python-multipart
+markdown

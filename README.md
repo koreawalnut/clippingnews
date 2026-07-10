@@ -73,7 +73,7 @@
 ## 빠른 시작
 
 ```powershell
-pip install feedparser fastapi "uvicorn[standard]" jinja2 pyyaml python-multipart anthropic markdown
+pip install -r requirements.txt
 
 python -m app run     # 수집 → 분석 → 후보발견 → 위키 갱신 (일괄)
 python -m app serve   # 웹 대시보드 http://127.0.0.1:8800
