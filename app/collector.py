@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 from calendar import timegm
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlparse
 
 import feedparser
@@ -31,14 +32,26 @@ HOST_DELAY = {"www.reddit.com": 7.0}  # reddit은 엄격한 속도 제한 확인
 
 
 def _make_ssl_context() -> ssl.SSLContext:
-    """기본 신뢰 저장소 + (있으면) CLIPPINGNEWS_CA_FILE의 사설 CA를 추가 신뢰.
+    """OS 기본 신뢰 저장소에 추가 CA를 얹은 컨텍스트(검증은 항상 유지).
 
-    사내망 보안장비가 TLS를 재서명하는 환경에서는 장비의 루트 CA(PEM)를
-    이 환경변수로 지정하면 검증을 끄지 않고도 수집이 가능하다."""
+    - config/certs/*.pem|.cer|.crt 를 전부 추가 신뢰 — 폐쇄망 서버처럼 OS 루트
+      저장소가 낡아 최신 공인 루트(ISRG 등)가 없는 환경은 여기 든 certifi 번들
+      (cacert.pem)로 커버되고, 사내 보안장비의 재서명 루트 CA(PEM)도 이 폴더에
+      넣기만 하면 된다. Base64(PEM)여야 하며 DER 등 못 읽는 파일은 경고 후 무시.
+    - CLIPPINGNEWS_CA_FILE 환경변수로 개별 PEM 지정도 계속 지원."""
     ctx = ssl.create_default_context()
+    cert_dir = db.CONFIG_DIR / "certs"
+    ca_files = sorted(cert_dir.glob("*")) if cert_dir.is_dir() else []
     extra_ca = os.environ.get("CLIPPINGNEWS_CA_FILE")
     if extra_ca:
-        ctx.load_verify_locations(cafile=extra_ca)
+        ca_files.append(Path(extra_ca))
+    for f in ca_files:
+        if f.suffix.lower() not in (".pem", ".cer", ".crt"):
+            continue
+        try:
+            ctx.load_verify_locations(cafile=str(f))
+        except Exception as e:
+            print(f"[collector] CA 파일 무시(읽기 실패, PEM 형식인지 확인): {f} — {e}")
     return ctx
 
 
