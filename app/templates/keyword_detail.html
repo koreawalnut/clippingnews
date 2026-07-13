@@ -6,6 +6,12 @@
 <div class="card">
   <h2 style="font-size:20px">{{ kw.term }}
     <span class="sub">{{ kw.category }}{% if kw.status != 'active' %} · 상태: {{ kw.status }}{% endif %}</span></h2>
+  <div class="no-print" style="display:flex;gap:8px;align-items:center;margin:8px 0">
+    <a class="btn" href="{{ kbi_search_url }}" target="_blank" rel="noopener"
+       title="한국금융연수원 통합검색에서 이 키워드로 이미 있는 콘텐츠(연수·KBI-Tube·자격·도서·금융지식톡 등)를 새 탭에서 확인">
+       🔎 자사 콘텐츠 확인 ↗</a>
+    <span class="small muted">KBI 통합검색에서 '{{ kw.term }}' 관련 기존 콘텐츠 확인 (신규 기획 전 중복 점검)</span>
+  </div>
   {% if kw.status == 'active' %}
   <form method="post" action="/keyword/{{ kw.id }}/recategorize" class="no-print"
         style="display:flex;gap:6px;align-items:center;margin:8px 0">

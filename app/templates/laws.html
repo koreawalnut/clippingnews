@@ -25,7 +25,8 @@
       {% endif %}
     </td>
     <td>
-      {% for k in l.kw %}<a class="chip" href="/keyword/{{ k.id }}">{{ k.term }}</a>{% endfor %}
+      {% for k in l.kw %}<a class="chip" href="{{ k.url }}"
+        {%- if k.source != 'match' %} target="_blank" rel="noopener" title="'{{ k.term }}' KBI 통합검색 — {{ 'AI 영향 분석 추출' if k.source == 'ai' else '직접 추가' }}"{% endif %}>{{ k.term }}{% if k.source == 'ai' %} <span class="muted" style="font-size:10px">AI</span>{% endif %}</a>{% endfor %}
       {% if not l.kw %}<span class="small muted">—</span>{% endif %}
     </td>
     <td class="small muted">{{ l.area | replace('법령-','') }}</td>
@@ -38,7 +39,7 @@
   <h2>법령 레이더 <span class="sub">금융·부동산·AI 법령의 제·개정과 시행 시점 추적 — 기존 교안·콘텐츠 수정 필요 시점 포착용</span></h2>
   <p class="small muted" style="margin:0">
     출처: 국가법령정보센터 Open API(법령명·제개정구분·공포/시행일만 저장, 본문은 원문 링크로), 미국 연방관보 API(행정명령).
-    '관련 키워드'는 활성 키워드 사전과 법령명을 대조한 결과로, 해당 키워드의 위키·교안이 영향권이라는 신호입니다.
+    '관련 키워드'는 법령명 자동매칭(→키워드 위키) + AI 교안 영향 분석에서 추출·직접 추가한 점검 키워드(<span class="muted">AI</span> 표시, →KBI 통합검색)입니다.
     <b>법령명을 클릭</b>하면 공식 개정이유·주요내용과 AI 교안 영향 분석(무엇이 바뀌었고 교안 어디를 고칠지)을 볼 수 있습니다.
     {% if not lawgo_set %}<br>⚠ 법령정보 OC 미설정 — 공용 'test'로 조회 중입니다. 안정 운영을 위해
     <a href="/settings">설정</a>에서 본인 OC(무료, open.law.go.kr) 등록을 권장합니다.{% endif %}

@@ -17,3 +17,6 @@ terms:
 - term: ADR
   category: 자본시장·투자
   aliases: []
+- term: 개인정보 보호 인증
+  category: 금융보안·리스크
+  aliases: []

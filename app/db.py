@@ -98,6 +98,15 @@ CREATE TABLE IF NOT EXISTS law_events(
 );
 CREATE INDEX IF NOT EXISTS idx_law_effective ON law_events(effective);
 CREATE INDEX IF NOT EXISTS idx_law_promulgated ON law_events(promulgated);
+-- 법령별 '자사 연수 영향 점검' 키워드 (법령당 복수) — 각 키워드로 KBI 통합검색해
+-- 개정 영향을 받는 기존 연수를 찾는다. 전역 키워드 사전과 무관한 단순 문자열 목록.
+CREATE TABLE IF NOT EXISTS law_impact_keywords(
+    law_id INTEGER NOT NULL REFERENCES law_events(id) ON DELETE CASCADE,
+    term TEXT NOT NULL,
+    source TEXT DEFAULT 'ai',     -- ai(영향분석 자동) / manual(사용자 추가)
+    at TEXT NOT NULL,
+    PRIMARY KEY(law_id, term)
+);
 -- 강사 후보: 연락처(이메일·전화) 컬럼을 의도적으로 두지 않는다
 CREATE TABLE IF NOT EXISTS experts(
     id INTEGER PRIMARY KEY,
@@ -144,6 +153,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for col in ("reason", "reason_fetched", "impact_md", "impact_updated", "impact_model"):
         if lcols and col not in lcols:
             conn.execute(f"ALTER TABLE law_events ADD COLUMN {col} TEXT")
+    # 개발 중 잠깐 쓰였던 후보-제안 테이블 정리(운영 배포된 적 없음)
+    conn.execute("DROP TABLE IF EXISTS law_keyword_suggestions")
 
 
 def utcnow() -> str:
@@ -412,6 +423,34 @@ def category_options() -> list[dict]:
     cfg = yaml.safe_load((CONFIG_DIR / "categories.yaml").read_text(encoding="utf-8")) or {}
     return [{"group": g["name"], "cats": list(g.get("members", []))}
             for g in (cfg.get("groups") or [])]
+
+
+def law_impact_keywords(conn, law_id: int) -> list[dict]:
+    """법령의 '자사 연수 영향 점검' 키워드 목록(수동 우선, 그다음 최신순)."""
+    rows = conn.execute(
+        "SELECT term, source FROM law_impact_keywords WHERE law_id=? "
+        "ORDER BY (source!='manual'), at DESC, term", (law_id,)).fetchall()
+    return [{"term": r["term"], "source": r["source"]} for r in rows]
+
+
+def add_law_impact_keyword(conn, law_id: int, term: str, source: str = "ai",
+                           commit: bool = True) -> bool:
+    """법령에 연수 영향 점검 키워드 추가(복수 저장). 중복이면 무시. 추가되면 True."""
+    term = (term or "").strip()
+    if not term:
+        return False
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO law_impact_keywords(law_id,term,source,at) VALUES(?,?,?,?)",
+        (law_id, term, source, utcnow()))
+    if commit:
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def remove_law_impact_keyword(conn, law_id: int, term: str) -> None:
+    conn.execute("DELETE FROM law_impact_keywords WHERE law_id=? AND term=?",
+                 (law_id, (term or "").strip()))
+    conn.commit()
 
 
 def articles_for_keyword(conn, keyword_id: int, limit: int = 50):

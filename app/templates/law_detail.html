@@ -53,6 +53,50 @@
   </p>
 </div>
 
+<div class="card no-print" id="impact-check">
+  <h2>자사 연수 영향 점검
+    <span class="sub">이 개정이 기존 연수에 영향을 주는지 키워드별 KBI 통합검색 — 법령명 자동매칭 + AI 영향 분석 추출 + 직접 추가(복수)</span>
+  </h2>
+  {% if impact_kw %}
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    {% for k in impact_kw %}
+    <span class="chip" style="display:inline-flex;align-items:center;gap:4px"
+          title="{{ '법령명 자동매칭' if k.source=='match' else ('AI 영향 분석 추출' if k.source=='ai' else '직접 추가') }}">
+      <a href="{{ k.kbi }}" target="_blank" rel="noopener" style="text-decoration:none"
+         title="'{{ k.term }}'(으)로 KBI 통합검색 — 연수 탭에서 기존 과정 확인">🔎 {{ k.term }} ↗</a>
+      {% if k.source == 'ai' %}<span class="muted" style="font-size:11px">AI</span>{% endif %}
+      {% if k.removable %}
+      <form method="post" action="/laws/{{ law.id }}/impact-keywords/remove" style="display:inline;margin:0"
+            onsubmit="return confirm('{{ k.term }} 삭제?')">
+        <input type="hidden" name="term" value="{{ k.term }}">
+        <button title="삭제" style="border:none;background:none;cursor:pointer;color:var(--bad);padding:0 2px;font-size:13px">×</button>
+      </form>
+      {% endif %}
+    </span>
+    {% endfor %}
+  </div>
+  <p class="small muted" style="margin:8px 0 0">각 키워드로 KBI 통합검색이 열립니다 — <b>연수</b> 탭에서 이 주제로 이미 운영 중인 과정이 있는지 확인하세요.
+  (법령 정식명은 과정 제목과 잘 맞지 않아 주제 키워드로 검색합니다.)</p>
+  {% else %}
+  <p class="small muted" style="margin:0">아직 점검 키워드가 없습니다 — 아래에 직접 추가하거나,
+    아래 'AI 교안 영향 분석'을 실행하면 개정 영향을 받을 만한 키워드가 자동으로 여기에 등록됩니다.</p>
+  {% endif %}
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+    <form method="post" action="/laws/{{ law.id }}/impact-keywords/add" style="display:flex;gap:4px;margin:0">
+      <input type="text" name="term" placeholder="점검 키워드 직접 추가" maxlength="20"
+             style="padding:4px 8px" required>
+      <button>추가</button>
+    </form>
+    {% if llm_ready and law.impact_md %}
+    <form method="post" action="/laws/{{ law.id }}/impact-keywords/suggest" style="margin:0"
+          onsubmit="this.querySelector('button').textContent='추출 중…';">
+      <button class="secondary" title="영향 분석 결과에서 점검 키워드를 다시 뽑아 추가">AI로 키워드 추출</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
 <div class="card">
   <h2>공식 개정이유·주요내용
     <span class="sub">{% if 'law.go.kr' in law.url %}국가법령정보센터 공포문 요약(원문 그대로){% else %}미국 연방관보 공식 요약(abstract, 영문){% endif %}</span>
@@ -90,7 +134,8 @@
   {% if impact_html %}
   <div class="concept">{{ impact_html | safe }}</div>
   {% elif llm_ready %}
-  <p class="muted small">아직 분석이 없습니다. 버튼을 누르면 "무엇이 바뀌었나 → 낡게 되는 교안 서술 → 수정 시급도 → 점검 체크리스트" 순으로 정리합니다.</p>
+  <p class="muted small">아직 분석이 없습니다. 버튼을 누르면 "무엇이 바뀌었나 → 낡게 되는 교안 서술 → 수정 시급도 → 점검 체크리스트" 순으로 정리하고,
+    이어서 개정 영향을 받을 만한 키워드를 위 <b>자사 연수 영향 점검</b>에 자동 등록합니다.</p>
   {% endif %}
 </div>
 {% endblock %}

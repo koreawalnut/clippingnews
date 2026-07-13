@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import markdown as md
 
-from . import charts, curriculum, db, experts_auto, export, keywords, llm, report, scheduler, wiki
+from . import charts, company, curriculum, db, experts_auto, export, keywords, llm, report, scheduler, wiki
 
 
 @asynccontextmanager
@@ -203,6 +203,7 @@ def keyword_detail(request: Request, kid: int, msg: str = ""):
             "concept_html": concept_html, "quiz_html": quiz_html, "llm_ready": llm_ready,
             "cat_options": db.category_options(),
             "expert_search": experts_auto.sourcing_links(kw["term"]),
+            "kbi_search_url": company.kbi_search_url(kw["term"]),
         })
     finally:
         conn.close()
@@ -315,14 +316,29 @@ def laws_page(request: Request, msg: str = ""):
         matcher = keywords.Matcher(keywords.load_dictionary())
         active_kw = {r["term"]: r["id"] for r in conn.execute(
             "SELECT id, term FROM keywords WHERE status='active'").fetchall()}
+        # 법령별 '자사 연수 영향 점검' 저장 키워드(AI 추출·수동) 일괄 로드
+        stored_kw: dict[int, list[dict]] = {}
+        for r in conn.execute(
+                "SELECT law_id, term, source FROM law_impact_keywords "
+                "ORDER BY (source!='manual'), at DESC").fetchall():
+            stored_kw.setdefault(r["law_id"], []).append({"term": r["term"], "source": r["source"]})
         today = date.today()
 
         def enrich(rows):
             out = []
             for r in rows:
                 d = dict(r)
-                d["kw"] = [{"id": active_kw[t], "term": t}
-                           for t in matcher.match(r["name"]) if t in active_kw][:4]
+                # 관련 키워드 = 법령명 자동매칭(→키워드 상세) + 저장 영향 키워드(→KBI 검색), 중복 제거
+                kw = [{"term": t, "url": f"/keyword/{active_kw[t]}", "source": "match"}
+                      for t in matcher.match(r["name"]) if t in active_kw]
+                seen = {k["term"].lower() for k in kw}
+                for s in stored_kw.get(r["id"], []):
+                    if s["term"].lower() in seen:
+                        continue
+                    seen.add(s["term"].lower())
+                    kw.append({"term": s["term"], "url": company.kbi_search_url(s["term"]),
+                               "source": s["source"]})
+                d["kw"] = kw[:6]
                 d["dday"] = None
                 if r["effective"]:
                     try:
@@ -357,8 +373,18 @@ def law_detail(request: Request, lid: int, msg: str = ""):
         matcher = keywords.Matcher(keywords.load_dictionary())
         active_kw = {r["term"]: r["id"] for r in conn.execute(
             "SELECT id, term FROM keywords WHERE status='active'").fetchall()}
-        kw = [{"id": active_kw[t], "term": t}
+        kw = [{"id": active_kw[t], "term": t, "kbi": company.kbi_search_url(t)}
               for t in matcher.match(law["name"]) if t in active_kw]
+        # '자사 연수 영향 점검' 키워드 = 법령명 자동매칭 + 저장분(AI 추출·수동), 중복 제거
+        impact_kw = [{"term": k["term"], "kbi": company.kbi_search_url(k["term"]),
+                      "removable": False, "source": "match"} for k in kw]
+        seen = {k["term"].lower() for k in impact_kw}
+        for s in db.law_impact_keywords(conn, lid):
+            if s["term"].lower() in seen:
+                continue
+            seen.add(s["term"].lower())
+            impact_kw.append({"term": s["term"], "kbi": company.kbi_search_url(s["term"]),
+                              "removable": True, "source": s["source"]})
         dday = None
         if law["effective"]:
             try:
@@ -372,7 +398,7 @@ def law_detail(request: Request, lid: int, msg: str = ""):
         impact_html = md.markdown(law["impact_md"], extensions=["tables"]) if law["impact_md"] else None
         return templates.TemplateResponse(request, "law_detail.html", {
             "msg": msg, "law": law, "reason": reason, "kw": kw, "dday": dday,
-            "cmp_url": cmp_url, "impact_html": impact_html,
+            "cmp_url": cmp_url, "impact_html": impact_html, "impact_kw": impact_kw,
             "llm_ready": bool(llm.load_config()["provider"]),
         })
     finally:
@@ -405,11 +431,51 @@ def law_impact(lid: int):
             from . import collector
             collector.fetch_law_reason(conn, law, force=True)
         try:
-            llm.generate_law_impact(conn, lid)
+            llm.generate_law_impact(conn, lid)  # 분석 + 연수 영향 점검 키워드 자동 추출
             return RedirectResponse(f"/laws/{lid}?msg={quote('교안 영향 분석 생성 완료')}#impact",
                                     status_code=303)
         except llm.LLMError as e:
             return RedirectResponse(f"/laws/{lid}?msg={quote('분석 실패: ' + str(e))}", status_code=303)
+    finally:
+        conn.close()
+
+
+@app.post("/laws/{lid}/impact-keywords/suggest")
+def law_suggest_impact_keywords(lid: int):
+    """영향 분석 결과를 근거로 '자사 연수 영향 점검' 키워드만 다시 추출·등록(분석은 재실행 안 함)."""
+    conn = conn_dep()
+    try:
+        before = len(db.law_impact_keywords(conn, lid))
+        try:
+            after = len(llm.suggest_impact_keywords(conn, lid))
+            new_n = after - before
+            msg = f"연수 영향 키워드 {new_n}건 추가" if new_n > 0 else "새로 추출된 키워드가 없습니다"
+        except llm.LLMError as e:
+            msg = "추출 실패: " + str(e)
+        return RedirectResponse(f"/laws/{lid}?msg={quote(msg)}#impact-check", status_code=303)
+    finally:
+        conn.close()
+
+
+@app.post("/laws/{lid}/impact-keywords/add")
+def law_add_impact_keyword(lid: int, term: str = Form("")):
+    """자사 연수 영향 점검 키워드 수동 추가(복수 등록)."""
+    conn = conn_dep()
+    try:
+        added = db.add_law_impact_keyword(conn, lid, term, source="manual")
+        msg = f"'{term.strip()}' 추가" if added else "추가할 키워드를 입력하세요(또는 이미 있음)"
+        return RedirectResponse(f"/laws/{lid}?msg={quote(msg)}#impact-check", status_code=303)
+    finally:
+        conn.close()
+
+
+@app.post("/laws/{lid}/impact-keywords/remove")
+def law_remove_impact_keyword(lid: int, term: str = Form("")):
+    conn = conn_dep()
+    try:
+        db.remove_law_impact_keyword(conn, lid, term)
+        return RedirectResponse(f"/laws/{lid}?msg={quote(f'{term.strip()} 삭제')}#impact-check",
+                                status_code=303)
     finally:
         conn.close()
 

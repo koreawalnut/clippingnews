@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 
@@ -300,7 +301,78 @@ def generate_law_impact(conn, law_id: int) -> str:
         "UPDATE law_events SET impact_md=?, impact_updated=?, impact_model=? WHERE id=?",
         (impact, db.utcnow(), f"{cfg['provider']}/{model}", law_id))
     conn.commit()
+    # 분석 결과를 근거로 '자사 연수 영향 점검' 키워드 자동 추출·등록(실패해도 영향 분석은 유지)
+    try:
+        suggest_impact_keywords(conn, law_id)
+    except LLMError as e:
+        print(f"[law-impact] 연수 영향 키워드 추출 건너뜀: {e}")
     return impact
+
+
+# ── 법령 영향 분석 → '자사 연수 영향 점검' 키워드 추출 ─────────────────
+
+_LAW_KW_SYSTEM = """당신은 금융회사(한국금융연수원) 임직원 연수 기획자를 돕는 분석가입니다.
+법령 제·개정의 공식 개정이유와 '교안 영향 분석'을 근거로, 이 개정으로 영향을 받을 수 있는
+'기존 연수 과정'을 자사 통합검색으로 찾아내기 위한 '검색 키워드'를 뽑아주세요.
+
+원칙:
+- 개정이유·영향 분석에 실제로 등장하는 제도·개념·상품·절차 용어 중, 연수 과정 제목·교안에 쓰일 만한 것을 고른다
+- 자사 연수 검색창에 넣었을 때 관련 과정이 걸릴 법한 '주제어'로 만든다(법령 정식명·조문번호·일회성 고유명사는 제외)
+- 지나치게 일반적인 말(예: 금융, 규제, 시장, 교육, 개정)은 제외한다
+- 각 키워드는 짧은 명사구(한국어 우선, 2~12자 권장). 영문 약어는 그대로 써도 된다
+- '이미 등록된 키워드'로 제공된 것은 다시 내지 않는다
+- 최대 6개. 마땅한 것이 없으면 아무것도 출력하지 않는다
+
+출력 형식(설명·머리말·표·번호 없이, 키워드만 한 줄에 하나씩):
+전세보증금
+알고리즘 영향평가
+고위험 AI"""
+
+
+def suggest_impact_keywords(conn, law_id: int) -> list[dict]:
+    """법령 영향 분석 결과를 근거로 '자사 연수 영향 점검' 검색 키워드를 뽑아 law_impact_keywords에 저장.
+
+    - 근거: impact_md(없으면 reason). 둘 다 없으면 LLMError.
+    - 이미 저장된 것·법령명 자동매칭 키워드와 중복은 건너뛴다(source='ai'로 추가).
+    반환: 저장된 전체 키워드 목록(db.law_impact_keywords).
+    """
+    law = conn.execute("SELECT * FROM law_events WHERE id=?", (law_id,)).fetchone()
+    if not law:
+        raise LLMError("법령 항목을 찾을 수 없습니다.")
+    basis = (law["impact_md"] or "").strip() or (law["reason"] or "").strip()
+    if not basis:
+        raise LLMError("분석 근거(영향 분석·개정이유)가 없어 키워드를 뽑을 수 없습니다. 먼저 교안 영향 분석을 실행하세요.")
+
+    from .keywords import Matcher, load_dictionary
+    # 이미 이 법령에 붙어 있는 것(법령명 자동매칭 표준어+별칭, 저장된 것)은 중복 제안 방지
+    dictionary = load_dictionary()
+    matched = set(Matcher(dictionary).match(law["name"]))
+    skip = set()
+    for t in dictionary:
+        if t["term"] in matched:
+            skip.add(t["term"].lower())
+            skip.update(a.lower() for a in t["aliases"])
+    skip.update(k["term"].lower() for k in db.law_impact_keywords(conn, law_id))
+
+    prompt = [
+        f"법령/문서명: {law['name']}",
+        f"구분: {law['revision'] or '-'} | 소관: {law['ministry'] or '-'} | 시행일: {law['effective'] or '미정'}",
+        "", "이미 등록된 키워드(다시 내지 말 것):", ", ".join(sorted(skip)) or "(없음)",
+        "", "공식 개정이유·주요내용:", (law["reason"] or "(없음)")[:2000],
+        "", "교안 영향 분석:", basis[:3000]]
+    out_text = complete("\n".join(prompt), _LAW_KW_SYSTEM, max_tokens=512)
+
+    for raw in out_text.splitlines():
+        line = raw.strip().lstrip("-*·•").strip()
+        line = re.sub(r"^\d+[.)]\s*", "", line)
+        # 혹시 'A | 근거' 형태로 오면 첫 칸만 사용
+        term = line.split("|")[0].strip("·-•* \t「」\"'").strip()
+        if not term or len(term) > 20 or term.lower() in skip:
+            continue
+        db.add_law_impact_keyword(conn, law_id, term, source="ai", commit=False)
+        skip.add(term.lower())
+    conn.commit()
+    return db.law_impact_keywords(conn, law_id)
 
 
 # ── 키워드 퀴즈 생성 ────────────────────────────────────────────
