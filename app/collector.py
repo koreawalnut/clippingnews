@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import os
 import re
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -22,7 +24,25 @@ import feedparser
 from . import db, experts_auto
 
 UA = "ClippingNewsBot/0.1 (personal RSS reader for training course planning)"
+# 일부 언론사·보안장비는 'Bot' 포함 UA의 연결을 즉시 끊음(예: asiae.co.kr) → 실패 시 이 UA로 1회 재시도
+BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/120 Safari/537.36")
 HOST_DELAY = {"www.reddit.com": 7.0}  # reddit은 엄격한 속도 제한 확인됨
+
+
+def _make_ssl_context() -> ssl.SSLContext:
+    """기본 신뢰 저장소 + (있으면) CLIPPINGNEWS_CA_FILE의 사설 CA를 추가 신뢰.
+
+    사내망 보안장비가 TLS를 재서명하는 환경에서는 장비의 루트 CA(PEM)를
+    이 환경변수로 지정하면 검증을 끄지 않고도 수집이 가능하다."""
+    ctx = ssl.create_default_context()
+    extra_ca = os.environ.get("CLIPPINGNEWS_CA_FILE")
+    if extra_ca:
+        ctx.load_verify_locations(cafile=extra_ca)
+    return ctx
+
+
+_SSL_CTX = _make_ssl_context()
 DEFAULT_DELAY = 2.0
 SNIPPET_LEN = 300
 
@@ -40,6 +60,21 @@ def _polite_wait(url: str) -> None:
         if wait > 0:
             time.sleep(wait)
     _last_hit[host] = time.monotonic()
+
+
+def _fetch_raw(url: str) -> tuple[bytes, int]:
+    """피드 다운로드. 봇 UA가 차단·오류나면 도메인 간격을 지킨 뒤 브라우저 UA로 1회 재시도."""
+    last_err: Exception | None = None
+    for i, ua in enumerate((UA, BROWSER_UA)):
+        if i:
+            _polite_wait(url)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "*/*"})
+            with urllib.request.urlopen(req, timeout=25, context=_SSL_CTX) as r:
+                return r.read(3_000_000), r.status
+        except Exception as e:
+            last_err = e
+    raise last_err  # type: ignore[misc]
 
 
 def _clean_snippet(html: str) -> str:
@@ -91,10 +126,9 @@ def fetch_fss_bodo(conn, source) -> tuple[str, int, int, str | None]:
            f"&startDate={start.isoformat()}&endDate={end.isoformat()}&authKey={key}")
     _polite_wait(source["url"])
     # FSS 서버는 'Bot' 포함 UA를 차단하므로 브라우저 UA 사용
-    browser_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": browser_ua, "Accept": "*/*"})
-        with urllib.request.urlopen(req, timeout=25) as r:
+        req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=25, context=_SSL_CTX) as r:
             raw = r.read(5_000_000)
             http_status = r.status
         data = json.loads(raw.decode("cp949", errors="replace"))
@@ -155,10 +189,9 @@ def fetch_dart_bodo(conn, source) -> tuple[str, int, int, str | None]:
     now = db.utcnow()
     _polite_wait(source["url"])
     # FSS 계열 서버는 'Bot' 포함 UA를 차단하므로 브라우저 UA 사용
-    browser_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
     try:
-        req = urllib.request.Request(source["url"], headers={"User-Agent": browser_ua, "Accept": "*/*"})
-        with urllib.request.urlopen(req, timeout=25) as r:
+        req = urllib.request.Request(source["url"], headers={"User-Agent": BROWSER_UA, "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=25, context=_SSL_CTX) as r:
             charset = r.headers.get_content_charset() or "utf-8"
             page = r.read(3_000_000).decode(charset, "replace")
             http_status = r.status
@@ -207,10 +240,7 @@ def fetch_source(conn, source) -> tuple[str, int, int, str | None]:
     _polite_wait(source["url"])
     now = db.utcnow()
     try:
-        req = urllib.request.Request(source["url"], headers={"User-Agent": UA, "Accept": "*/*"})
-        with urllib.request.urlopen(req, timeout=25) as r:
-            raw = r.read(3_000_000)
-            http_status = r.status
+        raw, http_status = _fetch_raw(source["url"])
     except urllib.error.HTTPError as e:
         conn.execute(
             "INSERT INTO fetch_log(source_id,run_at,status,http_status,error) VALUES(?,?,?,?,?)",
