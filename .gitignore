@@ -23,6 +23,10 @@ config/apikeys.yaml
 .env
 *.key
 
+# ── 민감 정보: TLS 서버 인증서·개인키 (절대 커밋 금지) ──
+# config/certs/ 의 공개 루트CA 번들(cacert.pem)은 커밋 O, 서버 인증서·키는 커밋 X
+config/tls/
+
 # ── Obsidian 볼트: 수집·생성된 노트 ──
 # 기사 링크·스니펫, 강의기획 초안, 강사 후보 근거 등 수집/개인정보가 담기므로 제외.
 # 폴더 구조는 .gitkeep으로 유지(앱이 자동 생성하지만 볼트를 바로 열 수 있게).

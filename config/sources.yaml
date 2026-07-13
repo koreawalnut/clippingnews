@@ -191,6 +191,44 @@ sources:
   category: 학술-금융공학
   tier: T3
   lang: en
+# ── 법령 레이더(law_events) — 본문 미저장, 법령명·제개정구분·공포/시행일·공식링크만 ──
+- name: 법령 금융위원회 소관
+  url: https://www.law.go.kr/DRF/lawSearch.do?org=1160100
+  homepage: https://www.law.go.kr
+  category: 법령-금융
+  tier: T1
+  lang: ko
+  kind: law_go
+  note: 국가법령정보센터 Open API — 최근 공포 + 시행예정. OC키는 설정의 lawgo(미설정 시 test)
+- name: 법령 검색 부동산
+  url: https://www.law.go.kr/DRF/lawSearch.do?query=%EB%B6%80%EB%8F%99%EC%82%B0
+  homepage: https://www.law.go.kr
+  category: 법령-부동산
+  tier: T1
+  lang: ko
+  kind: law_go
+- name: 법령 검색 주택
+  url: https://www.law.go.kr/DRF/lawSearch.do?query=%EC%A3%BC%ED%83%9D
+  homepage: https://www.law.go.kr
+  category: 법령-부동산
+  tier: T1
+  lang: ko
+  kind: law_go
+- name: 법령 검색 인공지능
+  url: https://www.law.go.kr/DRF/lawSearch.do?query=%EC%9D%B8%EA%B3%B5%EC%A7%80%EB%8A%A5
+  homepage: https://www.law.go.kr
+  category: 법령-AI
+  tier: T1
+  lang: ko
+  kind: law_go
+- name: 미국 행정명령 AI
+  url: 'https://www.federalregister.gov/api/v1/documents.json?conditions[presidential_document_type]=executive_order&conditions[term]=%22artificial%20intelligence%22&order=newest&per_page=20'
+  homepage: https://www.federalregister.gov
+  category: 법령-미국AI
+  tier: T1
+  lang: en
+  kind: fedreg
+  note: 연방관보 API — AI 언급 행정명령, 인증키 불필요
 - name: Hacker News
   url: https://hnrss.org/frontpage
   homepage: https://news.ycombinator.com

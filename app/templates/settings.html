@@ -40,6 +40,9 @@
     <label>금융감독원 Open API 인증키 <span class="small muted">{% if fss_set %}(저장됨 — 변경할 때만 입력){% endif %}</span>
       <input name="fss" type="password" placeholder="{% if fss_set %}●●●●●●●● 저장됨{% else %}FSS 발급 인증키{% endif %}" style="width:100%">
     </label>
+    <label>국가법령정보센터 OC <span class="small muted">{% if lawgo_set %}(저장됨 — 변경할 때만 입력){% else %}(미설정 시 공용 'test' 사용 — 안정 운영엔 본인 OC 발급 권장){% endif %}</span>
+      <input name="lawgo" placeholder="{% if lawgo_set %}저장됨{% else %}open.law.go.kr 신청 시 등록한 이메일의 @ 앞부분{% endif %}" style="width:100%">
+    </label>
     <div style="display:flex;gap:8px">
       <button>저장</button>
       <button formaction="/settings/apikey/test" formnovalidate class="ghost"
@@ -48,7 +51,9 @@
   </form>
   <p class="small muted" style="margin-top:8px">
     금융감독원 보도자료 Open API — <a href="https://www.fss.or.kr/fss/api/apiInquiryBodoInfo/view.do?menuNo=200281" target="_blank" rel="noopener">인증키 발급 안내 ↗</a>.
-    소스 목록의 '금융감독원 보도자료'가 이 키를 사용합니다.
+    소스 목록의 '금융감독원 보도자료'가 이 키를 사용합니다.<br>
+    국가법령정보센터 Open API — <a href="https://open.law.go.kr" target="_blank" rel="noopener">신청 안내 ↗</a>.
+    '법령 레이더'의 법령 수집(kind=law_go)이 이 OC를 사용합니다.
   </p>
 </div>
 <script>

@@ -65,6 +65,9 @@ def main() -> int:
     ps.add_argument("--port", type=int, default=8800)
     ps.add_argument("--reload", action="store_true", help="코드 변경 시 자동 재시작 (개발용)")
     ps.add_argument("--restart", action="store_true", help="포트를 점유한 기존 서버를 강제 종료 후 시작")
+    ps.add_argument("--ssl-cert", help="TLS 인증서 경로(fullchain PEM: 도메인+중간CA) — 지정 시 HTTPS")
+    ps.add_argument("--ssl-key", help="TLS 개인키 경로(PEM)")
+    ps.add_argument("--ssl-key-password", help="개인키 암호(암호화된 키인 경우)")
     sub.add_parser("run")
     args = p.parse_args()
 
@@ -100,8 +103,12 @@ def main() -> int:
                 import time
                 print(f"[serve] 포트 {args.port} 점유 프로세스 {n}개 강제 종료")
                 time.sleep(1)  # OS의 포트 해제 대기
+        if bool(args.ssl_cert) != bool(args.ssl_key):
+            p.error("--ssl-cert와 --ssl-key는 함께 지정해야 합니다")
         uvicorn.run("app.web:app", host="0.0.0.0", port=args.port, log_level="warning",
-                    reload=args.reload)
+                    reload=args.reload,
+                    ssl_certfile=args.ssl_cert, ssl_keyfile=args.ssl_key,
+                    ssl_keyfile_password=args.ssl_key_password)
     conn.close()
     return 0
 

@@ -241,14 +241,21 @@ def settings_page(request: Request, msg: str = ""):
     api_keys = db.load_api_keys()
     return templates.TemplateResponse(request, "settings.html",
                                       {"cfg": cfg, "defaults": llm.DEFAULT_MODELS,
-                                       "fss_set": bool((api_keys.get("fss") or "").strip()), "msg": msg})
+                                       "fss_set": bool((api_keys.get("fss") or "").strip()),
+                                       "lawgo_set": bool((api_keys.get("lawgo") or "").strip()), "msg": msg})
 
 
 @app.post("/settings/apikey")
-def settings_apikey(fss: str = Form("")):
+def settings_apikey(fss: str = Form(""), lawgo: str = Form("")):
+    saved = []
     if fss.strip():
         db.save_api_key("fss", fss.strip())
-        return RedirectResponse(f"/settings?msg={quote('금감원 API 인증키 저장 완료')}", status_code=303)
+        saved.append("금감원")
+    if lawgo.strip():
+        db.save_api_key("lawgo", lawgo.strip())
+        saved.append("법령정보 OC")
+    if saved:
+        return RedirectResponse(f"/settings?msg={quote('인증키 저장 완료: ' + ', '.join(saved))}", status_code=303)
     return RedirectResponse(f"/settings?msg={quote('입력된 인증키가 없습니다')}", status_code=303)
 
 
@@ -289,6 +296,121 @@ def settings_test():
         return RedirectResponse(f"/settings?msg={quote('연결 성공 — 응답: ' + out)}", status_code=303)
     except llm.LLMError as e:
         return RedirectResponse(f"/settings?msg={quote('연결 실패: ' + str(e))}", status_code=303)
+
+
+@app.get("/laws", response_class=HTMLResponse)
+def laws_page(request: Request, msg: str = ""):
+    """법령 레이더: 시행 예정(교안 수정 대비)·최근 제·개정 법령 + 영향 키워드 매칭."""
+    conn = conn_dep()
+    try:
+        upcoming = conn.execute(
+            """SELECT l.*, s.category AS area FROM law_events l JOIN sources s ON s.id=l.source_id
+               WHERE l.effective >= date('now','localtime')
+               ORDER BY l.effective ASC, l.promulgated DESC LIMIT 150""").fetchall()
+        recent = conn.execute(
+            """SELECT l.*, s.category AS area FROM law_events l JOIN sources s ON s.id=l.source_id
+               WHERE l.promulgated IS NOT NULL AND l.promulgated <= date('now','localtime')
+               ORDER BY l.promulgated DESC LIMIT 150""").fetchall()
+        matcher = keywords.Matcher(keywords.load_dictionary())
+        active_kw = {r["term"]: r["id"] for r in conn.execute(
+            "SELECT id, term FROM keywords WHERE status='active'").fetchall()}
+        today = date.today()
+
+        def enrich(rows):
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["kw"] = [{"id": active_kw[t], "term": t}
+                           for t in matcher.match(r["name"]) if t in active_kw][:4]
+                d["dday"] = None
+                if r["effective"]:
+                    try:
+                        d["dday"] = (date.fromisoformat(r["effective"]) - today).days
+                    except ValueError:
+                        pass
+                out.append(d)
+            return out
+
+        return templates.TemplateResponse(request, "laws.html", {
+            "msg": msg, "upcoming": enrich(upcoming), "recent": enrich(recent),
+            "lawgo_set": bool((db.load_api_keys().get("lawgo") or "").strip()),
+        })
+    finally:
+        conn.close()
+
+
+@app.get("/laws/{lid}", response_class=HTMLResponse)
+def law_detail(request: Request, lid: int, msg: str = ""):
+    """법령 상세: 공식 제개정이유(온디맨드 캐시) + LLM 교안 영향 분석."""
+    conn = conn_dep()
+    try:
+        law = conn.execute(
+            """SELECT l.*, s.category AS area FROM law_events l
+               JOIN sources s ON s.id=l.source_id WHERE l.id=?""", (lid,)).fetchone()
+        if not law:
+            return RedirectResponse("/laws", status_code=303)
+        from . import collector
+        reason = law["reason"]
+        if not reason and not law["reason_fetched"]:
+            reason = collector.fetch_law_reason(conn, law)
+        matcher = keywords.Matcher(keywords.load_dictionary())
+        active_kw = {r["term"]: r["id"] for r in conn.execute(
+            "SELECT id, term FROM keywords WHERE status='active'").fetchall()}
+        kw = [{"id": active_kw[t], "term": t}
+              for t in matcher.match(law["name"]) if t in active_kw]
+        dday = None
+        if law["effective"]:
+            try:
+                dday = (date.fromisoformat(law["effective"]) - date.today()).days
+            except ValueError:
+                pass
+        # 제·개정문(개정이유·신구 대비 포함) 공식 팝업 — law.go.kr 항목만
+        m = re.search(r"lsiSeq=(\d+)", law["url"])
+        cmp_url = (f"https://www.law.go.kr/lsRvsDocListP.do?lsiSeq={m.group(1)}"
+                   if m and "law.go.kr" in law["url"] else None)
+        impact_html = md.markdown(law["impact_md"], extensions=["tables"]) if law["impact_md"] else None
+        return templates.TemplateResponse(request, "law_detail.html", {
+            "msg": msg, "law": law, "reason": reason, "kw": kw, "dday": dday,
+            "cmp_url": cmp_url, "impact_html": impact_html,
+            "llm_ready": bool(llm.load_config()["provider"]),
+        })
+    finally:
+        conn.close()
+
+
+@app.post("/laws/{lid}/reason")
+def law_reason_refetch(lid: int):
+    conn = conn_dep()
+    try:
+        law = conn.execute("SELECT * FROM law_events WHERE id=?", (lid,)).fetchone()
+        if not law:
+            return RedirectResponse("/laws", status_code=303)
+        from . import collector
+        out = collector.fetch_law_reason(conn, law, force=True)
+        msg = "제개정이유 갱신 완료" if out else "제개정이유를 가져오지 못했습니다 — 원문 링크에서 직접 확인하세요"
+        return RedirectResponse(f"/laws/{lid}?msg={quote(msg)}", status_code=303)
+    finally:
+        conn.close()
+
+
+@app.post("/laws/{lid}/impact")
+def law_impact(lid: int):
+    conn = conn_dep()
+    try:
+        law = conn.execute("SELECT * FROM law_events WHERE id=?", (lid,)).fetchone()
+        if not law:
+            return RedirectResponse("/laws", status_code=303)
+        if not (law["reason"] or "").strip():
+            from . import collector
+            collector.fetch_law_reason(conn, law, force=True)
+        try:
+            llm.generate_law_impact(conn, lid)
+            return RedirectResponse(f"/laws/{lid}?msg={quote('교안 영향 분석 생성 완료')}#impact",
+                                    status_code=303)
+        except llm.LLMError as e:
+            return RedirectResponse(f"/laws/{lid}?msg={quote('분석 실패: ' + str(e))}", status_code=303)
+    finally:
+        conn.close()
 
 
 @app.post("/keyword/{kid}/wiki")

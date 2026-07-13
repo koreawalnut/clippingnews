@@ -18,7 +18,7 @@ import urllib.request
 from calendar import timegm
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import feedparser
 
@@ -243,6 +243,172 @@ def fetch_dart_bodo(conn, source) -> tuple[str, int, int, str | None]:
     return "ok", found, new, None
 
 
+def _ymd_dash(s: str) -> str | None:
+    """'YYYYMMDD' → 'YYYY-MM-DD'. 9999*(시행일 미정)·비정상 값은 None."""
+    s = (s or "").strip()
+    if len(s) == 8 and s.isdigit() and not s.startswith("9999"):
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+    return None
+
+
+def _insert_law(conn, source_id: int, now: str, *, name: str, kind_name: str | None,
+                ministry: str | None, revision: str | None, promulgated: str | None,
+                effective: str | None, url: str, reason: str | None = None) -> int:
+    url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO law_events(source_id,name,kind_name,ministry,revision,"
+        "promulgated,effective,url,url_hash,collected_at,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        (source_id, name, kind_name, ministry, revision, promulgated, effective, url, url_hash,
+         now, reason[:_REASON_MAX] if reason else None))
+    return cur.rowcount
+
+
+_REASON_MAX = 6000  # 제개정이유(공포문 요약)만 캐시 — 조문 본문은 저장하지 않는다
+
+
+def _lawgo_json(endpoint: str, params: dict, root: str) -> tuple[dict, int]:
+    """law.go.kr DRF 호출 → (루트 노드, http_status).
+
+    등록 OC가 검증 실패(승인 대기·IP 미등록)면 오류 JSON({"result": "...검증에 실패..."})이
+    HTTP 200으로 오기 때문에 빈 수집으로 오인하기 쉽다 → 루트 키 부재를 감지해
+    공용 'test' OC로 1회 재시도하고, 둘 다 실패하면 오류 메시지를 담아 예외를 낸다."""
+    oc = (db.load_api_keys().get("lawgo") or "").strip() or "test"
+    err = ""
+    for attempt_oc in dict.fromkeys([oc, "test"]):
+        url = (f"https://www.law.go.kr/DRF/{endpoint}?"
+               + urlencode({**params, "OC": attempt_oc}))
+        raw, http_status = _fetch_raw(url)
+        data = json.loads(raw)
+        node = data.get(root)
+        if node:
+            return node, http_status
+        err = str(data.get("result") or data.get("msg") or data)[:120]
+        if attempt_oc != "test":
+            print(f"[laws] law.go.kr OC='{attempt_oc}' 오류({err}) → 'test'로 재시도")
+    raise RuntimeError(f"law.go.kr 응답 오류: {err}")
+
+
+def fetch_law_go(conn, source) -> tuple[str, int, int, str | None]:
+    """국가법령정보센터(law.go.kr) Open API 어댑터.
+
+    소스 URL의 쿼리(org=소관부처코드 또는 query=법령명검색어)를 필터로 사용해
+    ① 최근 180일 공포 법령(target=law) ② 240일 내 시행예정 법령(target=eflaw)
+    두 번 조회한다. OC(인증 이메일ID)는 설정의 'lawgo' 키, 없으면 'test'.
+    본문은 저장하지 않고 법령명·구분·부처·공포/시행일·공식 링크만 남긴다."""
+    now = db.utcnow()
+    filters = {k: v[0] for k, v in parse_qs(urlparse(source["url"]).query).items()
+               if k in ("org", "query", "knd")}
+    today = datetime.now(_KST).date()
+    calls = [
+        {"target": "law", "sort": "ddes",
+         "ancYd": f"{today - timedelta(days=180):%Y%m%d}~{today:%Y%m%d}"},
+        {"target": "eflaw", "sort": "efasc",
+         "efYd": f"{today:%Y%m%d}~{today + timedelta(days=240):%Y%m%d}"},
+    ]
+    found = new = 0
+    try:
+        for extra in calls:
+            node, http_status = _lawgo_json(
+                "lawSearch.do", {"type": "JSON", "display": 100, **extra, **filters}, "LawSearch")
+            rows = node.get("law") or []
+            if isinstance(rows, dict):  # 결과 1건이면 dict로 오는 API 특성
+                rows = [rows]
+            found += len(rows)
+            for r in rows:
+                mst = str(r.get("법령일련번호") or "").strip()
+                name = _WS_RE.sub(" ", r.get("법령명한글") or "").strip()
+                if not mst or not name:
+                    continue
+                new += _insert_law(
+                    conn, source["id"], now, name=name,
+                    kind_name=(r.get("법령구분명") or "").strip() or None,
+                    ministry=(r.get("소관부처명") or "").strip() or None,
+                    revision=(r.get("제개정구분명") or "").strip() or None,
+                    promulgated=_ymd_dash(r.get("공포일자")),
+                    effective=_ymd_dash(r.get("시행일자")),
+                    url=f"https://www.law.go.kr/lsInfoP.do?lsiSeq={mst}")
+    except Exception as e:
+        conn.execute("INSERT INTO fetch_log(source_id,run_at,status,error) VALUES(?,?,?,?)",
+                     (source["id"], now, "error", f"{type(e).__name__}: {e}"[:200]))
+        conn.commit()
+        return "error", found, new, str(e)
+    conn.execute(
+        "INSERT INTO fetch_log(source_id,run_at,status,http_status,items_found,items_new) "
+        "VALUES(?,?,?,?,?,?)", (source["id"], now, "ok", http_status, found, new))
+    conn.commit()
+    return "ok", found, new, None
+
+
+def fetch_fedreg(conn, source) -> tuple[str, int, int, str | None]:
+    """미국 연방관보(federalregister.gov) API 어댑터 — AI 관련 행정명령 등.
+
+    소스 URL 자체가 완성된 API 호출(JSON)이며 인증키가 필요 없다."""
+    now = db.utcnow()
+    try:
+        raw, http_status = _fetch_raw(source["url"])
+        results = json.loads(raw).get("results") or []
+    except Exception as e:
+        conn.execute("INSERT INTO fetch_log(source_id,run_at,status,error) VALUES(?,?,?,?)",
+                     (source["id"], now, "error", f"{type(e).__name__}: {e}"[:200]))
+        conn.commit()
+        return "error", 0, 0, str(e)
+    found = new = 0
+    for r in results:
+        link = (r.get("html_url") or "").strip()
+        title = _WS_RE.sub(" ", r.get("title") or "").strip()
+        if not link or not title:
+            continue
+        found += 1
+        eo_no = r.get("executive_order_number")
+        new += _insert_law(
+            conn, source["id"], now, name=title,
+            kind_name=f"Executive Order {eo_no}" if eo_no else "Executive Order",
+            ministry="미국 대통령실", revision="행정명령",
+            promulgated=r.get("signing_date") or r.get("publication_date"),
+            effective=None, url=link, reason=(r.get("abstract") or "").strip() or None)
+    conn.execute(
+        "INSERT INTO fetch_log(source_id,run_at,status,http_status,items_found,items_new) "
+        "VALUES(?,?,?,?,?,?)", (source["id"], now, "ok", http_status, found, new))
+    conn.commit()
+    return "ok", found, new, None
+
+
+def fetch_law_reason(conn, law, force: bool = False) -> str | None:
+    """법령 항목의 공식 '제개정이유·주요내용'을 온디맨드 조회해 law_events.reason에 캐시.
+
+    - law.go.kr: 본문 API(lawService.do JSON)에서 제개정이유 섹션만 추출 — 조문 본문은
+      저장하지 않는다(최소 저장 원칙). OC는 목록 조회와 동일하게 설정의 'lawgo' 키 사용.
+    - federalregister.gov: 문서 단건 API의 abstract.
+    실패 시에도 reason_fetched를 기록해 화면 진입 때마다 재시도하지 않는다(force로 강제)."""
+    if law["reason"] and not force:
+        return law["reason"]
+    if law["reason_fetched"] and not law["reason"] and not force:
+        return None  # 이전 조회 실패 캐시 — '다시 조회' 버튼으로만 재시도
+    url, text = law["url"], None
+    try:
+        if "law.go.kr" in url:
+            mst = (parse_qs(urlparse(url).query).get("lsiSeq") or [""])[0]
+            if mst:
+                node, _ = _lawgo_json(
+                    "lawService.do", {"target": "law", "MST": mst, "type": "JSON"}, "법령")
+                blocks = (node.get("제개정이유") or {}).get("제개정이유내용") or []
+                lines = [str(ln).strip() for blk in blocks
+                         for ln in (blk if isinstance(blk, list) else [blk]) if str(ln).strip()]
+                text = "\n".join(lines) or None
+        elif "federalregister.gov" in url:
+            m = re.search(r"/documents/\d{4}/\d{2}/\d{2}/([^/]+)/", url)
+            if m:
+                raw, _ = _fetch_raw("https://www.federalregister.gov/api/v1/documents/"
+                                    f"{m.group(1)}.json?fields[]=abstract")
+                text = (json.loads(raw).get("abstract") or "").strip() or None
+    except Exception as e:
+        print(f"[laws] 제개정이유 조회 실패({law['name']}): {type(e).__name__}: {e}")
+    conn.execute("UPDATE law_events SET reason=?, reason_fetched=? WHERE id=?",
+                 (text[:_REASON_MAX] if text else law["reason"], db.utcnow(), law["id"]))
+    conn.commit()
+    return text or law["reason"]
+
+
 def fetch_source(conn, source) -> tuple[str, int, int, str | None]:
     """단일 소스 수집. 반환: (status, found, new, error)"""
     kind = (source["kind"] if "kind" in source.keys() else None) or "rss"
@@ -250,6 +416,10 @@ def fetch_source(conn, source) -> tuple[str, int, int, str | None]:
         return fetch_fss_bodo(conn, source)
     if kind == "dart_bodo":
         return fetch_dart_bodo(conn, source)
+    if kind == "law_go":
+        return fetch_law_go(conn, source)
+    if kind == "fedreg":
+        return fetch_fedreg(conn, source)
     _polite_wait(source["url"])
     now = db.utcnow()
     try:

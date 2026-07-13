@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% set active = 'laws' %}
+{% block title %}법령 레이더 — ClippingNews{% endblock %}
+
+{% macro law_rows(rows, show_dday) %}
+  {% for l in rows %}
+  <tr>
+    <td><a href="/laws/{{ l.id }}">{{ l.name }}</a>{% if l.impact_md %} <span title="교안 영향 분석 있음">📋</span>{% endif %}
+      <span class="small muted">{{ l.kind_name or '' }}</span>
+      <a class="small muted" href="{{ l.url }}" target="_blank" rel="noopener" title="공식 원문">↗</a></td>
+    <td class="small muted">{{ l.ministry or '—' }}</td>
+    <td class="small">
+      {% if l.revision == '제정' %}<span style="color:var(--bad);font-weight:600">제정</span>
+      {% elif l.revision == '전부개정' %}<span style="color:var(--bad)">전부개정</span>
+      {% elif l.revision == '일부개정' %}<span style="color:var(--warn)">일부개정</span>
+      {% elif l.revision == '행정명령' %}<span style="color:var(--c1)">행정명령</span>
+      {% else %}<span class="muted">{{ l.revision or '—' }}</span>{% endif %}
+    </td>
+    <td class="small muted">{{ l.promulgated or '—' }}</td>
+    <td class="small">{{ l.effective or '미정' }}
+      {% if show_dday and l.dday is not none %}
+        <span style="font-variant-numeric:tabular-nums;font-weight:600;
+                     color:{% if l.dday <= 30 %}var(--bad){% elif l.dday <= 90 %}var(--warn){% else %}var(--muted){% endif %}">
+          D-{{ l.dday }}</span>
+      {% endif %}
+    </td>
+    <td>
+      {% for k in l.kw %}<a class="chip" href="/keyword/{{ k.id }}">{{ k.term }}</a>{% endfor %}
+      {% if not l.kw %}<span class="small muted">—</span>{% endif %}
+    </td>
+    <td class="small muted">{{ l.area | replace('법령-','') }}</td>
+  </tr>
+  {% endfor %}
+{% endmacro %}
+
+{% block content %}
+<div class="card">
+  <h2>법령 레이더 <span class="sub">금융·부동산·AI 법령의 제·개정과 시행 시점 추적 — 기존 교안·콘텐츠 수정 필요 시점 포착용</span></h2>
+  <p class="small muted" style="margin:0">
+    출처: 국가법령정보센터 Open API(법령명·제개정구분·공포/시행일만 저장, 본문은 원문 링크로), 미국 연방관보 API(행정명령).
+    '관련 키워드'는 활성 키워드 사전과 법령명을 대조한 결과로, 해당 키워드의 위키·교안이 영향권이라는 신호입니다.
+    <b>법령명을 클릭</b>하면 공식 개정이유·주요내용과 AI 교안 영향 분석(무엇이 바뀌었고 교안 어디를 고칠지)을 볼 수 있습니다.
+    {% if not lawgo_set %}<br>⚠ 법령정보 OC 미설정 — 공용 'test'로 조회 중입니다. 안정 운영을 위해
+    <a href="/settings">설정</a>에서 본인 OC(무료, open.law.go.kr) 등록을 권장합니다.{% endif %}
+  </p>
+</div>
+
+<div class="card">
+  <h2>시행 예정 <span class="sub">{{ upcoming | length }}건 — 시행일이 가까울수록 교안 반영이 급합니다</span></h2>
+  {% if upcoming %}
+  <table>
+    <tr><th>법령·행정명령</th><th>소관</th><th>구분</th><th>공포일</th><th>시행일</th><th>관련 키워드</th><th>영역</th></tr>
+    {{ law_rows(upcoming, true) }}
+  </table>
+  {% else %}<p class="small muted">시행 예정 법령이 없습니다. '지금 수집'을 눌러 최신 데이터를 받아오세요.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>최근 공포·제정·개정 <span class="sub">{{ recent | length }}건 — 최근 180일</span></h2>
+  {% if recent %}
+  <table>
+    <tr><th>법령·행정명령</th><th>소관</th><th>구분</th><th>공포일</th><th>시행일</th><th>관련 키워드</th><th>영역</th></tr>
+    {{ law_rows(recent, false) }}
+  </table>
+  {% else %}<p class="small muted">수집된 법령이 없습니다. '지금 수집'을 눌러 최신 데이터를 받아오세요.</p>{% endif %}
+</div>
+{% endblock %}

@@ -77,6 +77,27 @@ CREATE TABLE IF NOT EXISTS article_keywords(
     PRIMARY KEY(article_id, keyword_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ak_keyword ON article_keywords(keyword_id);
+-- 법령 레이더: 최근 제·개정/시행예정 법령과 미국 행정명령 (본문 미저장, 메타+공식 링크만)
+CREATE TABLE IF NOT EXISTS law_events(
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES sources(id),
+    name TEXT NOT NULL,           -- 법령명 / 행정명령 제목
+    kind_name TEXT,               -- 법률/대통령령/부령/Executive Order …
+    ministry TEXT,                -- 소관부처 (미국은 대통령실)
+    revision TEXT,                -- 제정/일부개정/전부개정/타법개정/행정명령
+    promulgated TEXT,             -- 공포(서명)일 'YYYY-MM-DD'
+    effective TEXT,               -- 시행일 'YYYY-MM-DD' (미정·해당없음 NULL)
+    url TEXT NOT NULL,            -- 공식 원문 링크(law.go.kr / federalregister.gov)
+    url_hash TEXT UNIQUE NOT NULL,
+    collected_at TEXT NOT NULL,
+    reason TEXT,                  -- 공식 제개정이유·주요내용(law.go.kr 공포문 요약 / 연방관보 abstract) 캐시
+    reason_fetched TEXT,          -- 캐시 시각(실패 시에도 기록해 재시도 폭주 방지)
+    impact_md TEXT,               -- LLM 교안 영향 분석(마크다운)
+    impact_updated TEXT,
+    impact_model TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_law_effective ON law_events(effective);
+CREATE INDEX IF NOT EXISTS idx_law_promulgated ON law_events(promulgated);
 -- 강사 후보: 연락처(이메일·전화) 컬럼을 의도적으로 두지 않는다
 CREATE TABLE IF NOT EXISTS experts(
     id INTEGER PRIMARY KEY,
@@ -118,6 +139,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     scols = {r["name"] for r in conn.execute("PRAGMA table_info(sources)").fetchall()}
     if scols and "kind" not in scols:
         conn.execute("ALTER TABLE sources ADD COLUMN kind TEXT DEFAULT 'rss'")
+    lcols = {r["name"] for r in conn.execute("PRAGMA table_info(law_events)").fetchall()}
+    # 제개정이유 캐시 + LLM 교안 영향 분석 저장 컬럼
+    for col in ("reason", "reason_fetched", "impact_md", "impact_updated", "impact_model"):
+        if lcols and col not in lcols:
+            conn.execute(f"ALTER TABLE law_events ADD COLUMN {col} TEXT")
 
 
 def utcnow() -> str:

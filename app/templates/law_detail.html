@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% set active = 'laws' %}
+{% block title %}{{ law.name }} — 법령 레이더{% endblock %}
+
+{% block content %}
+<style>
+  /* AI 교안 영향 분석 속 표(AS-IS→TO-BE 대비표)를 강조 */
+  #impact .concept table{margin:12px 0;border:2px solid var(--c1);border-radius:8px}
+  #impact .concept th{background:var(--c1);color:#fff;font-size:13px;padding:8px 10px;border:none}
+  #impact .concept td{padding:8px 10px;border:1px solid var(--grid);vertical-align:top;
+                      font-size:13px;line-height:1.6}
+  #impact .concept td:first-child{font-weight:600}
+  #impact .concept td:nth-child(2){background:color-mix(in srgb, var(--bad) 8%, transparent)}   /* AS-IS */
+  #impact .concept td:nth-child(3){background:color-mix(in srgb, var(--c2) 10%, transparent)}   /* TO-BE */
+</style>
+<div class="card">
+  <p class="small no-print" style="margin:0 0 8px"><a href="/laws">← 법령 레이더</a></p>
+  <h2>{{ law.name }}
+    <span class="sub">{{ law.kind_name or '' }} · {{ law.area | replace('법령-','') }}</span>
+  </h2>
+  <table>
+    <tr>
+      <th>구분</th><th>소관</th><th>공포(서명)일</th><th>시행일</th><th>관련 키워드</th>
+    </tr>
+    <tr>
+      <td class="small">
+        {% if law.revision == '제정' %}<span style="color:var(--bad);font-weight:600">제정</span>
+        {% elif law.revision == '전부개정' %}<span style="color:var(--bad)">전부개정</span>
+        {% elif law.revision == '일부개정' %}<span style="color:var(--warn)">일부개정</span>
+        {% elif law.revision == '행정명령' %}<span style="color:var(--c1)">행정명령</span>
+        {% else %}<span class="muted">{{ law.revision or '—' }}</span>{% endif %}
+      </td>
+      <td class="small muted">{{ law.ministry or '—' }}</td>
+      <td class="small muted">{{ law.promulgated or '—' }}</td>
+      <td class="small">{{ law.effective or '미정' }}
+        {% if dday is not none and dday >= 0 %}
+          <span style="font-variant-numeric:tabular-nums;font-weight:600;
+                       color:{% if dday <= 30 %}var(--bad){% elif dday <= 90 %}var(--warn){% else %}var(--muted){% endif %}">
+            D-{{ dday }}</span>
+        {% elif dday is not none %}
+          <span class="small muted">(시행됨)</span>
+        {% endif %}
+      </td>
+      <td>
+        {% for k in kw %}<a class="chip" href="/keyword/{{ k.id }}">{{ k.term }}</a>{% endfor %}
+        {% if not kw %}<span class="small muted">—</span>{% endif %}
+      </td>
+    </tr>
+  </table>
+  <p class="small" style="margin-bottom:0">
+    <a href="{{ law.url }}" target="_blank" rel="noopener">원문 보기 ↗</a>
+    {% if cmp_url %} · <a href="{{ cmp_url }}" target="_blank" rel="noopener">제·개정문 원문(신구 대비·개정이유 전문) ↗</a>{% endif %}
+  </p>
+</div>
+
+<div class="card">
+  <h2>공식 개정이유·주요내용
+    <span class="sub">{% if 'law.go.kr' in law.url %}국가법령정보센터 공포문 요약(원문 그대로){% else %}미국 연방관보 공식 요약(abstract, 영문){% endif %}</span>
+  </h2>
+  {% if reason %}
+  <div class="small" style="white-space:pre-wrap;line-height:1.7">{{ reason }}</div>
+  {% else %}
+  <p class="small muted">공식 요약을 가져오지 못했습니다.
+    {% if 'law.go.kr' in law.url %}타법개정은 개정을 일으킨 원인 법령 쪽에 이유가 실리는 경우가 많습니다 —
+    위 '제·개정문 원문' 링크에서 확인하세요.{% else %}행정명령은 요약(abstract)이 없는 경우가 많습니다 — 원문 링크에서 확인하세요.{% endif %}
+  </p>
+  {% endif %}
+  <form method="post" action="/laws/{{ law.id }}/reason" class="no-print" style="margin-top:8px"
+        onsubmit="this.querySelector('button').textContent='조회 중…';">
+    <button>{{ '다시 조회' if reason else '제개정이유 다시 조회' }}</button>
+  </form>
+</div>
+
+<div class="card" id="impact">
+  <h2>AI 교안 영향 분석
+    <span class="sub">공식 개정이유 기반 — 기존 교육과정에서 수정할 부분 짚기
+      {% if law.impact_updated %} · {{ law.impact_model }} · {{ (law.impact_updated or '')[:16] }} UTC{% endif %}
+    </span>
+  </h2>
+  <div class="no-print" style="margin-bottom:8px">
+    {% if llm_ready %}
+    <form method="post" action="/laws/{{ law.id }}/impact" style="display:inline"
+          onsubmit="this.querySelector('button').textContent='분석 중… (수십 초 소요)';">
+      <button>{{ '재분석' if law.impact_md else 'AI로 교안 영향 분석' }}</button>
+    </form>
+    {% else %}
+    <span class="notice" style="display:inline-block">LLM이 설정되지 않았습니다 — <a href="/settings">설정</a>에서 프로바이더를 등록하세요.</span>
+    {% endif %}
+  </div>
+  {% if impact_html %}
+  <div class="concept">{{ impact_html | safe }}</div>
+  {% elif llm_ready %}
+  <p class="muted small">아직 분석이 없습니다. 버튼을 누르면 "무엇이 바뀌었나 → 낡게 되는 교안 서술 → 수정 시급도 → 점검 체크리스트" 순으로 정리합니다.</p>
+  {% endif %}
+</div>
+{% endblock %}

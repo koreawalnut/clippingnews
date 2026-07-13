@@ -249,6 +249,60 @@ def generate_concept(conn, keyword_id: int) -> str:
     return concept
 
 
+# ── 법령 교안 영향 분석 ─────────────────────────────────────────
+
+_LAW_IMPACT_SYSTEM = """당신은 금융회사 임직원 연수(교육) 기획자를 돕는 법령·규제 분석가입니다.
+법령 제·개정(또는 미국 행정명령)의 공식 개정이유·주요내용을 근거로, 기존 교육과정(교안·강의자료)에서
+무엇을 수정해야 하는지 실무적으로 짚어주세요.
+
+원칙:
+- 제공된 공식 개정이유·주요내용에 근거해 작성하고, 자료에 없는 내용을 단정하지 않는다
+- 법조문 해설이 아니라 '교안의 어떤 서술이 낡게 되는가' 관점으로 쓴다
+- 시행일이 있으면 그 시점 전후로 교안 표현이 어떻게 달라져야 하는지 명시한다
+  (예: 시행 전 강의라면 "현행은 A이나 X일부터 B로 변경 예정"으로 병기)
+- 함께 제공되는 '관련 키워드'는 이 시스템이 추적 중인 교육 주제로, 해당 키워드 교안이 영향권이다
+
+출력 구조(## 제목 사용, 전체 500~800단어, 한국어 마크다운):
+## AS-IS → TO-BE 핵심 대비표
+(반드시 문서 맨 처음에 마크다운 표로. 개정으로 달라지는 항목당 한 행씩 3~6행.
+셀 문장은 1~2줄로 짧게, 바뀌는 수치·명칭·절차가 셀만 읽어도 드러나게. 형식:
+| 항목 | AS-IS (기존 교안 서술) | TO-BE (개정 후) |
+|---|---|---|
+| 예: 법령 명칭 | 「…촉진법」 | 「…및 인공지능 활용 촉진법」 |)
+## 무엇이 바뀌었나 (3줄 요약)
+## 낡게 되는 교안 서술 (대비표의 각 행을 근거와 함께 보충 설명)
+## 수정 시급도와 시점 (시행일 기준, 지금 강의 중인 과정 vs 다음 개정 주기)
+## 점검 체크리스트 (교안에서 검색해볼 용어·수치·절차명)"""
+
+
+def generate_law_impact(conn, law_id: int) -> str:
+    """법령 항목의 공식 제개정이유 기반 교안 영향 분석 생성 → law_events.impact_md 저장.
+    reason(제개정이유)이 비어 있으면 호출 전에 collector.fetch_law_reason으로 채워야 한다."""
+    law = conn.execute("SELECT * FROM law_events WHERE id=?", (law_id,)).fetchone()
+    if not law:
+        raise LLMError("법령 항목을 찾을 수 없습니다.")
+    if not (law["reason"] or "").strip():
+        raise LLMError("공식 제개정이유를 가져오지 못해 분석할 근거가 없습니다. '제개정이유 다시 조회'를 먼저 시도하세요.")
+
+    from .keywords import Matcher, load_dictionary
+    matched = [t for t in Matcher(load_dictionary()).match(law["name"])]
+
+    lines = [f"법령/문서명: {law['name']}",
+             f"종류: {law['kind_name'] or '-'} | 구분: {law['revision'] or '-'} | 소관: {law['ministry'] or '-'}",
+             f"공포(서명)일: {law['promulgated'] or '-'} | 시행일: {law['effective'] or '미정'}",
+             f"관련 키워드(추적 중인 교육 주제): {', '.join(matched) if matched else '(매칭 없음)'}",
+             "", "공식 개정이유·주요내용:", law["reason"]]
+
+    impact = complete("\n".join(lines), _LAW_IMPACT_SYSTEM)
+    cfg = load_config()
+    model = cfg["model"] or DEFAULT_MODELS.get(cfg["provider"], "")
+    conn.execute(
+        "UPDATE law_events SET impact_md=?, impact_updated=?, impact_model=? WHERE id=?",
+        (impact, db.utcnow(), f"{cfg['provider']}/{model}", law_id))
+    conn.commit()
+    return impact
+
+
 # ── 키워드 퀴즈 생성 ────────────────────────────────────────────
 
 _QUIZ_SYSTEM = """당신은 금융회사 임직원 연수(교육)용 평가 문항을 설계하는 전문가입니다.
