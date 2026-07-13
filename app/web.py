@@ -228,6 +228,7 @@ def make_quiz(kid: int, n: int = Form(5)):
     try:
         n = max(3, min(n, 10))
         llm.generate_quiz(conn, kid, n=n)
+        wiki.write_keyword_note(conn, kid)  # 위키 노트 자동 저장·갱신
         return RedirectResponse(f"/keyword/{kid}?msg={quote(f'퀴즈 {n}문항 생성 완료')}#quiz", status_code=303)
     except llm.LLMError as e:
         return RedirectResponse(f"/keyword/{kid}?msg={quote('퀴즈 생성 실패: ' + str(e))}", status_code=303)
@@ -409,26 +410,6 @@ def law_impact(lid: int):
                                     status_code=303)
         except llm.LLMError as e:
             return RedirectResponse(f"/laws/{lid}?msg={quote('분석 실패: ' + str(e))}", status_code=303)
-    finally:
-        conn.close()
-
-
-@app.post("/keyword/{kid}/wiki")
-def make_wiki(kid: int):
-    conn = conn_dep()
-    try:
-        p = wiki.write_keyword_note(conn, kid)
-        return RedirectResponse(f"/keyword/{kid}?msg={quote('위키 노트 생성: ' + (p or '실패'))}", status_code=303)
-    finally:
-        conn.close()
-
-
-@app.post("/keyword/{kid}/outline")
-def make_outline(kid: int, hours: int = Form(4)):
-    conn = conn_dep()
-    try:
-        p = curriculum.generate_outline(conn, kid, hours=hours)
-        return RedirectResponse(f"/keyword/{kid}?msg={quote('목차 초안 생성: ' + (p or '실패'))}", status_code=303)
     finally:
         conn.close()
 
@@ -714,10 +695,12 @@ def report_page(request: Request, days: int = 7, msg: str = ""):
 
 
 @app.post("/report/save")
-def report_save(days: int = Form(7)):
+def report_save(days: int = Form(7), silent: int = 0):
     conn = conn_dep()
     try:
         p = report.write_report_md(conn, days=days)
+        if silent:  # 인쇄 버튼의 백그라운드 자동 저장 (fetch) — 리다이렉트 없이 204
+            return Response(status_code=204)
         return RedirectResponse(f"/report?days={days}&msg={quote('마크다운 저장: ' + p)}", status_code=303)
     finally:
         conn.close()

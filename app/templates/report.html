@@ -9,12 +9,19 @@
       {% for d in [7,14,30] %}<option value="{{ d }}" {% if days==d %}selected{% endif %}>최근 {{ d }}일</option>{% endfor %}
     </select>
   </form>
-  <form method="post" action="/report/save" style="display:inline-flex;gap:8px;margin-left:12px">
-    <input type="hidden" name="days" value="{{ days }}">
-    <button>마크다운으로 저장 (courseWiki/리포트)</button>
-  </form>
-  <button class="ghost" onclick="window.print()">인쇄 / PDF</button>
+  <button class="ghost" style="margin-left:12px" onclick="saveThenPrint({{ days }})">인쇄 / PDF</button>
+  <span class="small muted" style="margin-left:8px">인쇄 시 마크다운도 courseWiki/리포트에 자동 저장됩니다.</span>
 </div>
+<script>
+async function saveThenPrint(days){
+  try{
+    await fetch('/report/save?silent=1', {method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'days=' + days});
+  }catch(e){ /* 저장 실패해도 인쇄는 진행 */ }
+  window.print();
+}
+</script>
 
 <div class="card">
   <h2 style="font-size:18px">금융·AI·IT 트렌드 리포트 <span class="sub">최근 {{ days }}일 · 생성 {{ today }}</span></h2>
