@@ -755,8 +755,21 @@ def report_page(request: Request, days: int = 7, msg: str = ""):
     conn = conn_dep()
     try:
         data = report.build_report_data(conn, days=days)
-        return templates.TemplateResponse(request, "report.html",
-                                          {"d": data, "days": days, "today": date.today().isoformat(), "msg": msg})
+        active_sources = [s for s in data["per_source"] if s["n"] > 0]
+        rest = active_sources[12:]
+        return templates.TemplateResponse(request, "report.html", {
+            "d": data, "days": days, "today": date.today().isoformat(), "msg": msg,
+            "max_top": max((x["mentions"] for x in data["top"]), default=1) or 1,
+            "rest_sources": {"n": len(rest), "total": sum(s["n"] for s in rest)},
+            "daily_svg": charts.sparkline(data["daily"], width=860, height=170),
+            "heat_svg": charts.heatmap(data["heat_rows"], data["dates"]),
+            "cat_svg": charts.hbar_chart(
+                [(c["category"] or "미분류", c["mentions"]) for c in data["cats"]],
+                width=520, bar_h=18, gap=8),
+            "src_svg": charts.hbar_chart(
+                [(f"{s['name']} · {s['tier']}", s["n"]) for s in active_sources[:12]]),
+            "spark": {x["term"]: charts.mini_spark(x["spark"]) for x in data["rising"]},
+        })
     finally:
         conn.close()
 

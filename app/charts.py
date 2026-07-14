@@ -9,15 +9,18 @@
 from __future__ import annotations
 
 import html
+import math
 
 
 def _nice_max(v: float) -> float:
+    """축 상한을 1/2/5×10^k로 스냅 — 눈금이 항상 깔끔한 정수가 되게."""
     if v <= 0:
         return 1
-    for base in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000):
-        if v <= base:
-            return base
-    return float(int(v * 1.2) + 1)
+    exp = 10 ** math.floor(math.log10(v))
+    for m in (1, 2, 5, 10):
+        if v <= m * exp:
+            return m * exp
+    return 10 * exp
 
 
 def _esc(s: str) -> str:
@@ -94,6 +97,62 @@ def hbar_chart(items: list[tuple[str, int]], width: int = 860, bar_h: int = 22, 
         parts.append(f'<text x="{pad_l + bw + 8:.1f}" y="{by + bar_h / 2 + 4}" class="val">{v}</text>')
     parts.append("</svg>")
     return "".join(parts)
+
+
+def heatmap(rows: list[dict], xlabels: list[str], width: int = 860,
+            cell_h: int = 22, gap: int = 2) -> str:
+    """키워드×일 히트맵 — 단일 색상(시퀀셜) fill-opacity 스케일, 셀 툴팁.
+    rows: [{label, values:[int]}] — 모든 행은 xlabels와 같은 길이."""
+    if not rows or not xlabels:
+        return "<p class='muted'>데이터가 부족합니다.</p>"
+    pad_l, pad_r, pad_t, pad_b = 150, 10, 4, 24
+    n = len(xlabels)
+    pw = width - pad_l - pad_r
+    cell_w = (pw - gap * (n - 1)) / n
+    vmax = max((v for r in rows for v in r["values"]), default=0) or 1
+    height = pad_t + len(rows) * (cell_h + gap) + pad_b
+    parts = [f'<svg viewBox="0 0 {width} {height}" role="img" class="chart">']
+    for ri, r in enumerate(rows):
+        cy = pad_t + ri * (cell_h + gap)
+        parts.append(f'<text x="{pad_l - 10}" y="{cy + cell_h / 2 + 4:.1f}" class="lbl" '
+                     f'text-anchor="end">{_esc(r["label"])}</text>')
+        for ci, v in enumerate(r["values"]):
+            cx = pad_l + ci * (cell_w + gap)
+            # 0은 표면 한 단계 어두운 빈 셀, 값은 밝기 스케일(0.15~1.0)
+            if v <= 0:
+                parts.append(f'<rect x="{cx:.1f}" y="{cy}" width="{cell_w:.1f}" height="{cell_h}" '
+                             f'rx="3" class="cell0"/>')
+            else:
+                op = 0.15 + 0.85 * (v / vmax)
+                parts.append(f'<rect x="{cx:.1f}" y="{cy}" width="{cell_w:.1f}" height="{cell_h}" '
+                             f'rx="3" class="s1f" fill-opacity="{op:.2f}"/>')
+            tip = f"{r['label']} · {xlabels[ci]} · {v}건"
+            parts.append(f'<rect x="{cx:.1f}" y="{cy}" width="{cell_w + gap:.1f}" height="{cell_h + gap}" '
+                         f'class="hit" data-tip="{_esc(tip)}"/>')
+    step = max(1, n // 8)
+    for ci in range(0, n, step):
+        cx = pad_l + ci * (cell_w + gap) + cell_w / 2
+        parts.append(f'<text x="{cx:.1f}" y="{height - 6}" class="tick" '
+                     f'text-anchor="middle">{_esc(xlabels[ci][5:])}</text>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def mini_spark(values: list[int], width: int = 120, height: int = 26) -> str:
+    """표 셀 안 미니 스파크라인 — 축·눈금 없음, 끝점 도트만. 값은 행의 다른 열이 담당."""
+    if not values or max(values) <= 0:
+        return ""
+    pad = 3
+    pw, ph = width - pad * 2, height - pad * 2
+    vmax = max(values)
+    n = len(values)
+    xs = [pad + (pw * i / max(n - 1, 1)) for i in range(n)]
+    ys = [pad + ph * (1 - v / vmax) for v in values]
+    pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys))
+    return (f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+            f'role="img" aria-hidden="true">'
+            f'<polyline points="{pts}" class="ln s1"/>'
+            f'<circle cx="{xs[-1]:.1f}" cy="{ys[-1]:.1f}" r="3" class="dot s1"/></svg>')
 
 
 def sparkline(points: list[tuple[str, int]], width: int = 640, height: int = 140) -> str:

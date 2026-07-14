@@ -30,10 +30,12 @@ STOPWORDS = set("""
 억원 조원 달러 포인트 퍼센트 가운데 모두 함께 지속 신규 기존 주요 최대 최초 첫 국민 우리 신한 하나 농협 기업은행
 미래 비용 절감 만원 청년 게시판 게임 대상 혁신 디지털 투자 고객 브리핑 논의 방안 마련 강조 공동 최고 최신 세대 시대 미리 우수 혜택 혜성
 보도자료 설명회 간담회 개소식 기념사 공모 개시 점검 협약 참석 위원 회의 자문 개정안 입법예고 시행령 보고 부총리 차관 국장 과장 사무관
+매수 매도 종목 반등 폭락 개미 개미들 지금 오른 내린 핵심 경쟁 계약 건설 전망치 목표가 상한가 하한가 신고가 저가 고가 프리미엄 미리보기 기대감 승부수
 the and for with from this that will has have are was were been being new more most over under after before into
 how why what when where which your their about could should would than then them they there here just like also
 says said amid best top guide free full first last next year week today daily news update online digital global
 payments payment banking finance financial money market stock price launch launches report data using use users
+time open based vision context show ask make made need needs help still very much many good great real world work coding
 """.split())
 
 _HANGUL_RE = re.compile(r"[가-힣]")
