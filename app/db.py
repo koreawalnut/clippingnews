@@ -371,23 +371,38 @@ def group_keywords_by_category(conn, days: int = 30):
     return out
 
 
-def active_keywords_count(conn) -> int:
-    return conn.execute("SELECT COUNT(*) c FROM keywords WHERE status='active'").fetchone()["c"]
+def _like_escape(q: str) -> str:
+    r"""LIKE 부분일치 패턴 생성 (%·_ 이스케이프, ESCAPE '\' 와 함께 사용)."""
+    return "%" + q.replace("%", r"\%").replace("_", r"\_") + "%"
 
 
-def active_keywords_page(conn, limit: int = 50, offset: int = 0):
-    """활성 키워드 목록(30일 언급 순) 한 페이지. 단일 패스 집계 — 상관 서브쿼리보다 빠름."""
+def active_keywords_count(conn, q: str = "") -> int:
+    sql = "SELECT COUNT(*) c FROM keywords WHERE status='active'"
+    args: list = []
+    if q:
+        sql += r" AND term LIKE ? ESCAPE '\'"
+        args.append(_like_escape(q))
+    return conn.execute(sql, args).fetchone()["c"]
+
+
+def active_keywords_page(conn, limit: int = 50, offset: int = 0, q: str = ""):
+    """활성 키워드 목록(30일 언급 순) 한 페이지. 단일 패스 집계 — 상관 서브쿼리보다 빠름.
+    q가 있으면 용어 부분일치로 좁힌다 (정렬은 동일하게 언급 순 유지)."""
+    where, args = "k.status='active'", []
+    if q:
+        where += r" AND k.term LIKE ? ESCAPE '\'"
+        args.append(_like_escape(q))
     return conn.execute(
-        """SELECT k.id, k.term, k.category,
+        f"""SELECT k.id, k.term, k.category,
              SUM(CASE WHEN a.published_at >= datetime('now','-7 days') THEN 1 ELSE 0 END) AS m7,
              COUNT(a.id) AS m30
            FROM keywords k
            LEFT JOIN article_keywords ak ON ak.keyword_id = k.id
            LEFT JOIN articles a ON a.id = ak.article_id AND a.published_at >= datetime('now','-30 days')
-           WHERE k.status='active'
+           WHERE {where}
            GROUP BY k.id ORDER BY m30 DESC, k.term
            LIMIT ? OFFSET ?""",
-        (limit, offset),
+        (*args, limit, offset),
     ).fetchall()
 
 

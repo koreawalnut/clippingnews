@@ -116,21 +116,22 @@ CAND_PAGE = 30     # 후보 키워드 한 페이지 (근거 링크 조회 비용
 
 
 @app.get("/keywords", response_class=HTMLResponse)
-def keywords_page(request: Request, msg: str = ""):
+def keywords_page(request: Request, msg: str = "", q: str = ""):
+    q = q.strip()
     conn = conn_dep()
     try:
-        rows = db.active_keywords_page(conn, limit=ACTIVE_PAGE, offset=0)
+        rows = db.active_keywords_page(conn, limit=ACTIVE_PAGE, offset=0, q=q)
         candidates = db.candidates_page(conn, limit=CAND_PAGE, offset=0)
         return templates.TemplateResponse(request, "keywords.html", {
             "rows": rows, "candidates": candidates, "cat_options": db.category_options(),
-            "active_total": db.active_keywords_count(conn), "cand_total": db.candidates_count(conn),
-            "page": ACTIVE_PAGE, "cand_page": CAND_PAGE, "msg": msg})
+            "active_total": db.active_keywords_count(conn, q=q), "cand_total": db.candidates_count(conn),
+            "page": ACTIVE_PAGE, "cand_page": CAND_PAGE, "msg": msg, "q": q})
     finally:
         conn.close()
 
 
 @app.get("/keywords/more", response_class=HTMLResponse)
-def keywords_more(request: Request, kind: str = "active", offset: int = 0):
+def keywords_more(request: Request, kind: str = "active", offset: int = 0, q: str = ""):
     """'더 보기' — 다음 페이지의 표 행(HTML 조각)만 반환해 JS가 이어붙인다."""
     conn = conn_dep()
     try:
@@ -139,7 +140,7 @@ def keywords_more(request: Request, kind: str = "active", offset: int = 0):
             rows = db.candidates_page(conn, limit=CAND_PAGE, offset=offset)
         else:
             kind = "active"
-            rows = db.active_keywords_page(conn, limit=ACTIVE_PAGE, offset=offset)
+            rows = db.active_keywords_page(conn, limit=ACTIVE_PAGE, offset=offset, q=q.strip())
         return templates.TemplateResponse(request, "_kw_rows.html",
                                           {"kind": kind, "rows": rows, "cat_options": db.category_options()})
     finally:

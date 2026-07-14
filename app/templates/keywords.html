@@ -5,17 +5,30 @@
 {% block content %}
 
 <div class="card">
-  <h2>활성 키워드 <span class="sub">30일 언급 순 · 행 클릭 시 상세 · 분류 수정은 상세 화면에서</span>
-    <span class="sub">전체 {{ active_total }}개</span></h2>
+  <h2>
+    <form method="get" action="/keywords" class="no-print" style="float:right;font-weight:normal">
+      <input type="search" name="q" value="{{ q }}" placeholder="키워드 검색"
+             style="width:150px;padding:4px 10px;font-size:.85rem">
+    </form>
+    활성 키워드 <span class="sub">30일 언급 순 · 행 클릭 시 상세 · 분류 수정은 상세 화면에서</span>
+    {% if q %}
+    <span class="sub">‘{{ q }}’ 검색 결과 {{ active_total }}개 · <a href="/keywords">전체 보기</a></span>
+    {% else %}
+    <span class="sub">전체 {{ active_total }}개</span>
+    {% endif %}
+  </h2>
   <table>
     <thead><tr><th>키워드</th><th>분류</th><th class="num">7일</th><th class="num">30일</th><th style="width:70px">제외</th></tr></thead>
     <tbody id="active-body">
       {% for r in rows %}{{ km.active_row(r) }}{% endfor %}
+      {% if q and not rows %}
+      <tr><td colspan="5" class="muted" style="text-align:center">‘{{ q }}’에 해당하는 활성 키워드가 없습니다.</td></tr>
+      {% endif %}
     </tbody>
   </table>
   {% if active_total > rows|length %}
   <div class="no-print" style="text-align:center;margin-top:10px">
-    <button class="ghost" data-kind="active" data-offset="{{ rows|length }}"
+    <button class="ghost" data-kind="active" data-offset="{{ rows|length }}" data-q="{{ q }}"
             data-total="{{ active_total }}" data-page="{{ page }}" onclick="loadMore(this)">더 보기 ({{ active_total - rows|length }}개 남음)</button>
   </div>
   {% endif %}
@@ -47,7 +60,8 @@ async function loadMore(btn) {
   const total = +btn.dataset.total, page = +btn.dataset.page;
   btn.disabled = true; const label = btn.textContent; btn.textContent = '불러오는 중…';
   try {
-    const res = await fetch(`/keywords/more?kind=${kind}&offset=${off}`);
+    const q = encodeURIComponent(btn.dataset.q || '');
+    const res = await fetch(`/keywords/more?kind=${kind}&offset=${off}&q=${q}`);
     if (!res.ok) throw new Error(res.status);
     document.getElementById(kind + '-body').insertAdjacentHTML('beforeend', await res.text());
   } catch (e) {
