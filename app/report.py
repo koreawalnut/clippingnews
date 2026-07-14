@@ -31,7 +31,7 @@ def _rising_keywords(conn, days: int, limit: int = 8) -> tuple[list[dict], int]:
     반환: (급등 목록, 기준선 총 태깅 수 — 적으면 화면에서 불안정 경고용)."""
     cur_rows = conn.execute(
         """
-        SELECT k.term, k.category, COUNT(*) AS mentions,
+        SELECT k.id, k.term, k.category, COUNT(*) AS mentions,
                COUNT(DISTINCT a.source_id) AS n_sources
         FROM article_keywords ak
         JOIN keywords k ON k.id=ak.keyword_id AND k.status='active'
@@ -69,7 +69,7 @@ def _rising_keywords(conn, days: int, limit: int = 8) -> tuple[list[dict], int]:
         if score <= 0:
             continue
         out.append({
-            "term": r["term"], "category": r["category"],
+            "id": r["id"], "term": r["term"], "category": r["category"],
             "mentions": r["mentions"], "n_sources": r["n_sources"],
             # 표시용: 기준선 언급을 현재 기간 길이로 환산(단위 맞춤)
             "base_scaled": round(base_m * days / BASE_DAYS),
@@ -96,7 +96,7 @@ def build_report_data(conn, days: int = 7) -> dict:
     ).fetchall()
     prev = {r["term"]: r["mentions"] for r in prev_rows}
     top = [
-        {"term": t, "category": r["category"], "mentions": r["mentions"],
+        {"id": r["id"], "term": t, "category": r["category"], "mentions": r["mentions"],
          "n_sources": r["n_sources"], "prev": prev.get(t, 0),
          "delta": r["mentions"] - prev.get(t, 0)}
         for t, r in cur.items()
@@ -170,8 +170,9 @@ def build_report_data(conn, days: int = 7) -> dict:
         grid = {}
         for r in kd:
             grid.setdefault(r["term"], {})[r["d"]] = r["n"]
-        heat_rows = [{"label": t, "values": [grid.get(t, {}).get(d, 0) for d in dates]}
-                     for t in heat_terms]
+        heat_rows = [{"label": x["term"], "kid": x["id"],
+                      "values": [grid.get(x["term"], {}).get(d, 0) for d in dates]}
+                     for x in top[:10]]
 
     # 급상승 키워드의 일별 추이 (표 안 미니 스파크라인)
     for x in rising:
@@ -191,7 +192,7 @@ def build_report_data(conn, days: int = 7) -> dict:
     # ── 신규 등장 ① 기간 내 처음 언급된 활성 키워드 ──
     new_active = conn.execute(
         """
-        SELECT k.term, k.category, COUNT(*) AS mentions,
+        SELECT k.id, k.term, k.category, COUNT(*) AS mentions,
                COUNT(DISTINCT a.source_id) AS n_sources,
                MIN(date(a.published_at)) AS first_date
         FROM article_keywords ak

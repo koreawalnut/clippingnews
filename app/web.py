@@ -762,7 +762,9 @@ def report_page(request: Request, days: int = 7, msg: str = ""):
             "max_top": max((x["mentions"] for x in data["top"]), default=1) or 1,
             "rest_sources": {"n": len(rest), "total": sum(s["n"] for s in rest)},
             "daily_svg": charts.sparkline(data["daily"], width=860, height=170),
-            "heat_svg": charts.heatmap(data["heat_rows"], data["dates"]),
+            "heat_svg": charts.heatmap(
+                [{**r, "url": f"/keyword/{r['kid']}"} for r in data["heat_rows"]],
+                data["dates"]),
             "cat_svg": charts.hbar_chart(
                 [(c["category"] or "미분류", c["mentions"]) for c in data["cats"]],
                 width=520, bar_h=18, gap=8),

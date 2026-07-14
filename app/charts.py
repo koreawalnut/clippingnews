@@ -102,7 +102,8 @@ def hbar_chart(items: list[tuple[str, int]], width: int = 860, bar_h: int = 22, 
 def heatmap(rows: list[dict], xlabels: list[str], width: int = 860,
             cell_h: int = 22, gap: int = 2) -> str:
     """키워드×일 히트맵 — 단일 색상(시퀀셜) fill-opacity 스케일, 셀 툴팁.
-    rows: [{label, values:[int]}] — 모든 행은 xlabels와 같은 길이."""
+    rows: [{label, values:[int], url?}] — 모든 행은 xlabels와 같은 길이.
+    url이 있으면 행 라벨이 해당 주소로 링크된다."""
     if not rows or not xlabels:
         return "<p class='muted'>데이터가 부족합니다.</p>"
     pad_l, pad_r, pad_t, pad_b = 150, 10, 4, 24
@@ -114,8 +115,11 @@ def heatmap(rows: list[dict], xlabels: list[str], width: int = 860,
     parts = [f'<svg viewBox="0 0 {width} {height}" role="img" class="chart">']
     for ri, r in enumerate(rows):
         cy = pad_t + ri * (cell_h + gap)
-        parts.append(f'<text x="{pad_l - 10}" y="{cy + cell_h / 2 + 4:.1f}" class="lbl" '
-                     f'text-anchor="end">{_esc(r["label"])}</text>')
+        label = (f'<text x="{pad_l - 10}" y="{cy + cell_h / 2 + 4:.1f}" class="lbl" '
+                 f'text-anchor="end">{_esc(r["label"])}</text>')
+        if r.get("url"):
+            label = f'<a href="{_esc(r["url"])}" class="svglink">{label}</a>'
+        parts.append(label)
         for ci, v in enumerate(r["values"]):
             cx = pad_l + ci * (cell_w + gap)
             # 0은 표면 한 단계 어두운 빈 셀, 값은 밝기 스케일(0.15~1.0)
