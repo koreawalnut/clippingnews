@@ -107,11 +107,11 @@ def hbar_chart(items: list[tuple[str, int]], width: int = 860, bar_h: int = 22, 
 TIER_CLS = {"T1": "s5f", "T2": "s6f", "T3": "s7f", "T4": "s8f"}
 
 
-def donut_chart(items: list[dict], center_label: str = "", size: int = 180,
-                stroke: int = 30, gap_deg: float = 3.0) -> str:
+def donut_chart(items: list[dict], center_label: str = "", size: int = 240,
+                stroke: int = 40, gap_deg: float = 2.5) -> str:
     """부문 비중(part-to-whole) 도넛 — 최대 6~7개 권장, 그 이상은 호출부에서 '기타'로 접어야 함.
     items: [{label, value, slot}] slot은 1~8(고정 카테고리컬 슬롯) 또는 None(기타→회색).
-    링은 색상만, 값·비중은 옆 범례에 직접 라벨링(도넛 안 라벨은 슬라이스가 얇아 생략)."""
+    링은 색상만, 값·비중은 옆 범례에 비율 막대로 직접 라벨링(도넛 안 라벨은 슬라이스가 얇아 생략)."""
     items = [i for i in items if i["value"] > 0]
     if not items:
         return "<p class='muted'>데이터가 부족합니다.</p>"
@@ -123,31 +123,38 @@ def donut_chart(items: list[dict], center_label: str = "", size: int = 180,
     ring = ['<g transform="rotate(-90 %s %s)">' % (cx, cy)]
     legend = ['<div class="legend">']
     cum = 0.0
+    max_frac = max(i["value"] for i in items) / total
     for it in items:
         cls = f"s{it['slot']}" if it.get("slot") else "other"
-        clsf = f"{cls}f" if cls != "other" else "otherf"
         clsbg = f"{cls}bg" if cls != "other" else "otherbg"
         frac = it["value"] / total
         seg_len = circumference * frac
         visible = max(seg_len - gap_len, 0.5)
         offset = -(cum + gap_len / 2)
         pct = round(frac * 100)
+        # 막대는 최댓값을 기준으로 스케일해 얇은 항목도 눈에 띄게
+        bar_w = round(frac / max_frac * 100, 1)
         tip = f"{it['label']} · {it['value']:,}건 ({pct}%)"
         ring.append(
             f'<circle cx="{cx}" cy="{cy}" r="{r:.1f}" fill="none" stroke-width="{stroke}" '
             f'class="{cls}" stroke-dasharray="{visible:.1f} {circumference - visible:.1f}" '
             f'stroke-dashoffset="{offset:.1f}" data-tip="{_esc(tip)}"/>')
         legend.append(
-            f'<div class="legend-item"><span class="legend-swatch {clsbg}"></span>'
-            f'{_esc(it["label"])} <span class="muted">{it["value"]:,}건 · {pct}%</span></div>')
+            f'<div class="legend-item" data-tip="{_esc(tip)}">'
+            f'<span class="legend-swatch {clsbg}"></span>'
+            f'<span class="legend-label">{_esc(it["label"])}</span>'
+            f'<span class="legend-bar"><span class="legend-bar-fill {clsbg}" '
+            f'style="width:{bar_w}%"></span></span>'
+            f'<span class="legend-val"><b>{pct}%</b> <span class="muted">{it["value"]:,}건</span></span>'
+            f'</div>')
         cum += seg_len
     ring.append("</g>")
     legend.append("</div>")
     svg = [f'<svg viewBox="0 0 {size} {size}" role="img" class="chart donut">']
     svg += ring
-    svg.append(f'<text x="{cx}" y="{cy - 3}" text-anchor="middle" class="donut-total">{total:,}</text>')
+    svg.append(f'<text x="{cx}" y="{cy - 4}" text-anchor="middle" class="donut-total">{total:,}</text>')
     if center_label:
-        svg.append(f'<text x="{cx}" y="{cy + 15}" text-anchor="middle" class="tick">{_esc(center_label)}</text>')
+        svg.append(f'<text x="{cx}" y="{cy + 18}" text-anchor="middle" class="donut-sub">{_esc(center_label)}</text>')
     svg.append("</svg>")
     return f'<div class="donut-wrap">{"".join(svg)}{"".join(legend)}</div>'
 
