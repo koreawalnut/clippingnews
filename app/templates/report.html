@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_kwmacros.html" import cat_select %}
 {% set active = 'report' %}
 {% block title %}리포트 — ClippingNews{% endblock %}
 {% block content %}
@@ -72,7 +73,7 @@ async function saveThenPrint(days){
     {% else %}<p class="muted">평소 대비 급등한 키워드가 없습니다.</p>{% endif %}
   </div>
   <div class="card">
-    <h2>카테고리별 언급 분포 <span class="sub">활성 키워드 기준</span></h2>
+    <h2>카테고리별 언급 분포 <span class="sub">대분류 기준 · 활성 키워드 태깅</span></h2>
     {{ cat_svg | safe }}
   </div>
 </div>
@@ -97,12 +98,13 @@ async function saveThenPrint(days){
     <table>
       <tr><th>후보</th><th class="num">출현</th><th>대표 기사</th></tr>
       {% for h in d.hot_candidates %}
-      <tr><td><b>{{ h.term }}</b></td><td class="num">{{ h.mentions }}</td>
+      <tr><td><a href="#" class="approve-trigger" data-id="{{ h.id }}" data-term="{{ h.term }}"
+                 data-note="{{ h.note or '' }}"><b>{{ h.term }}</b></a></td><td class="num">{{ h.mentions }}</td>
           <td class="small">{% if h.example %}<a href="{{ h.example.url }}" target="_blank" rel="noopener">{{ h.example.title }}</a>
             <span class="muted">— {{ h.example.source_name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
       {% endfor %}
     </table>
-    <p class="small"><a href="/keywords">키워드 화면에서 승인/제외 검토 →</a></p>
+    <p class="small muted">키워드를 클릭하면 바로 승인/무시할 수 있습니다.</p>
     {% else %}<p class="muted">기간 내 두드러진 후보 키워드가 없습니다.</p>{% endif %}
   </div>
 </div>
@@ -135,7 +137,14 @@ async function saveThenPrint(days){
 </div>
 
 <div class="card">
-  <h2>소스별 수집 현황 <span class="sub">상위 12개</span></h2>
+  <h2>소스별 수집 현황 <span class="sub">상위 12개 · 색은 소스 등급(티어)</span></h2>
+  {% if tier_legend %}
+  <div class="legend-row">
+    {% for t in tier_legend %}
+    <span class="legend-item"><span class="legend-swatch {{ t.swatch }}"></span>{{ t.tier }} {{ t.desc }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
   {{ src_svg | safe }}
   {% if rest_sources.n %}
   <p class="small muted">외 {{ rest_sources.n }}개 소스에서 {{ '{:,}'.format(rest_sources.total) }}건 수집 ·
@@ -145,8 +154,42 @@ async function saveThenPrint(days){
 
 {% if d.candidates %}
 <div class="card">
-  <h2>새로 발견된 후보 키워드 <span class="sub">검토 후 승인 필요</span></h2>
-  <p class="small">{% for c in d.candidates %}<span class="chip">{{ c.term }}</span>{% endfor %}</p>
+  <h2>새로 발견된 후보 키워드 <span class="sub">클릭해서 승인/무시</span></h2>
+  <p class="small">{% for c in d.candidates %}<a href="#" class="chip approve-trigger" data-id="{{ c.id }}"
+      data-term="{{ c.term }}" data-note="{{ c.note or '' }}">{{ c.term }}</a>{% endfor %}</p>
 </div>
 {% endif %}
+
+<dialog id="approveDialog">
+  <form method="post" id="approveForm">
+    <input type="hidden" name="next" value="/report?days={{ days }}">
+    <h3 id="approveTerm"></h3>
+    <p class="small muted" id="approveNote"></p>
+    <label class="small">분류
+      <select name="category">{{ cat_select(cat_options, none) }}</select>
+    </label>
+    <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="ghost" onclick="document.getElementById('approveDialog').close()">닫기</button>
+      <button type="submit" formmethod="post" id="archiveSubmit" formnovalidate class="ghost">무시</button>
+      <button type="submit">승인</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function(){
+  var dlg = document.getElementById('approveDialog');
+  var form = document.getElementById('approveForm');
+  var archiveBtn = document.getElementById('archiveSubmit');
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('.approve-trigger');
+    if (!t) return;
+    e.preventDefault();
+    document.getElementById('approveTerm').textContent = t.dataset.term;
+    document.getElementById('approveNote').textContent = t.dataset.note || '';
+    form.action = '/keyword/' + t.dataset.id + '/approve';
+    archiveBtn.formAction = '/keyword/' + t.dataset.id + '/archive';
+    dlg.showModal();
+  });
+})();
+</script>
 {% endblock %}

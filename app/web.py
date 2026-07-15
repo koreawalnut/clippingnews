@@ -504,25 +504,33 @@ def outline_download(kid: int, fmt: str = "docx", hours: int = 4):
         conn.close()
 
 
+def _back(next_url: str, msg: str) -> RedirectResponse:
+    """승인·무시 후 원래 화면으로 복귀 (리포트 등에서 호출 시). 내부 경로만 허용."""
+    dest = next_url if next_url.startswith("/") and not next_url.startswith("//") else "/keywords"
+    sep = "&" if "?" in dest else "?"
+    return RedirectResponse(f"{dest}{sep}msg={quote(msg)}", status_code=303)
+
+
 @app.post("/keyword/{kid}/approve")
-def approve_keyword(kid: int, category: str = Form("사용자정의")):
+def approve_keyword(kid: int, category: str = Form("사용자정의"),
+                    next_url: str = Form("/keywords", alias="next")):
     conn = conn_dep()
     try:
         term = keywords.approve_candidate(conn, kid, category=category)
         if term:
             keywords.analyze(conn, reanalyze=True)  # 새 용어 반영 전체 재분석
-        return RedirectResponse(f"/keywords?msg={quote(f'승인·재분석 완료: {term}')}", status_code=303)
+        return _back(next_url, f"승인·재분석 완료: {term}")
     finally:
         conn.close()
 
 
 @app.post("/keyword/{kid}/archive")
-def archive_keyword(kid: int):
+def archive_keyword(kid: int, next_url: str = Form("/keywords", alias="next")):
     conn = conn_dep()
     try:
         conn.execute("UPDATE keywords SET status='archived' WHERE id=?", (kid,))
         conn.commit()
-        return RedirectResponse("/keywords?msg=보관 처리됨", status_code=303)
+        return _back(next_url, "보관 처리됨")
     finally:
         conn.close()
 
@@ -757,19 +765,30 @@ def report_page(request: Request, days: int = 7, msg: str = ""):
         data = report.build_report_data(conn, days=days)
         active_sources = [s for s in data["per_source"] if s["n"] > 0]
         rest = active_sources[12:]
+        shown = active_sources[:12]
+        # 소스 티어별 카테고리컬 색상 + 범례 (표시된 소스에 실제 등장한 티어만)
+        tier_desc = {"T1": "공식·규제기관", "T2": "주요 언론", "T3": "전문 매체", "T4": "일반·기타"}
+        tier_legend = [
+            {"tier": t, "desc": tier_desc.get(t, ""),
+             "swatch": charts.TIER_CLS[t].replace("f", "bg")}
+            for t in sorted({s["tier"] for s in shown if s["tier"] in charts.TIER_CLS})]
         return templates.TemplateResponse(request, "report.html", {
             "d": data, "days": days, "today": date.today().isoformat(), "msg": msg,
+            "cat_options": db.category_options(),
             "max_top": max((x["mentions"] for x in data["top"]), default=1) or 1,
             "rest_sources": {"n": len(rest), "total": sum(s["n"] for s in rest)},
+            "tier_legend": tier_legend,
             "daily_svg": charts.sparkline(data["daily"], width=860, height=170),
             "heat_svg": charts.heatmap(
                 [{**r, "url": f"/keyword/{r['kid']}"} for r in data["heat_rows"]],
                 data["dates"]),
-            "cat_svg": charts.hbar_chart(
-                [(c["category"] or "미분류", c["mentions"]) for c in data["cats"]],
-                width=520, bar_h=18, gap=8),
+            "cat_svg": charts.donut_chart(
+                [{"label": g["name"], "value": g["value"], "slot": g["slot"]}
+                 for g in data["cat_groups"]],
+                center_label="언급 건"),
             "src_svg": charts.hbar_chart(
-                [(f"{s['name']} · {s['tier']}", s["n"]) for s in active_sources[:12]]),
+                [(f"{s['name']} · {s['tier']}", s["n"]) for s in shown],
+                color_cls=[charts.TIER_CLS.get(s["tier"], "s1f") for s in shown]),
             "spark": {x["term"]: charts.mini_spark(x["spark"]) for x in data["rising"]},
         })
     finally:

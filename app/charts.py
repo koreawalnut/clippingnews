@@ -76,8 +76,10 @@ def line_chart(series: list[dict], width: int = 860, height: int = 300) -> str:
     return "".join(parts)
 
 
-def hbar_chart(items: list[tuple[str, int]], width: int = 860, bar_h: int = 22, gap: int = 10) -> str:
-    """단일 측정값 순위 바 차트 — 단일 색(마그니튜드), 값 직접 라벨."""
+def hbar_chart(items: list[tuple[str, int]], width: int = 860, bar_h: int = 22, gap: int = 10,
+               color_cls: str | list[str] = "s1f") -> str:
+    """단일 측정값 순위 바 차트 — 기본은 단일 색(마그니튜드), color_cls에 리스트를 주면
+    막대별 카테고리컬 색상(예: 소스 티어)도 가능. 값 직접 라벨."""
     if not items:
         return "<p class='muted'>데이터가 부족합니다.</p>"
     pad_l, pad_r, pad_t = 150, 56, 6
@@ -88,15 +90,66 @@ def hbar_chart(items: list[tuple[str, int]], width: int = 860, bar_h: int = 22, 
     for i, (label, v) in enumerate(items):
         by = pad_t + i * (bar_h + gap)
         bw = max(pw * v / vmax, 2)
+        cls = color_cls[i] if isinstance(color_cls, list) else color_cls
         parts.append(f'<text x="{pad_l - 10}" y="{by + bar_h / 2 + 4}" class="lbl" text-anchor="end">{_esc(label)}</text>')
         # 데이터 끝(오른쪽)만 4px 라운드
         r = min(4, bw / 2)
         path = (f"M{pad_l},{by} h{bw - r:.1f} q{r},0 {r},{r} v{bar_h - 2 * r} "
                 f"q0,{r} -{r},{r} h-{bw - r:.1f} z")
-        parts.append(f'<path d="{path}" class="fill s1f bar" data-tip="{_esc(label)} · {v}건"/>')
+        parts.append(f'<path d="{path}" class="fill {cls} bar" data-tip="{_esc(label)} · {v}건"/>')
         parts.append(f'<text x="{pad_l + bw + 8:.1f}" y="{by + bar_h / 2 + 4}" class="val">{v}</text>')
     parts.append("</svg>")
     return "".join(parts)
+
+
+# 소스 티어(T1~T4)를 카테고리컬 색상으로 표시할 때 쓰는 고정 슬롯 —
+# 카테고리 그룹 도넛(s1~s4)과 겹치지 않도록 팔레트 후반부(s5~s8)를 사용.
+TIER_CLS = {"T1": "s5f", "T2": "s6f", "T3": "s7f", "T4": "s8f"}
+
+
+def donut_chart(items: list[dict], center_label: str = "", size: int = 180,
+                stroke: int = 30, gap_deg: float = 3.0) -> str:
+    """부문 비중(part-to-whole) 도넛 — 최대 6~7개 권장, 그 이상은 호출부에서 '기타'로 접어야 함.
+    items: [{label, value, slot}] slot은 1~8(고정 카테고리컬 슬롯) 또는 None(기타→회색).
+    링은 색상만, 값·비중은 옆 범례에 직접 라벨링(도넛 안 라벨은 슬라이스가 얇아 생략)."""
+    items = [i for i in items if i["value"] > 0]
+    if not items:
+        return "<p class='muted'>데이터가 부족합니다.</p>"
+    total = sum(i["value"] for i in items)
+    r = (size - stroke) / 2
+    cx = cy = size / 2
+    circumference = 2 * math.pi * r
+    gap_len = circumference * (gap_deg / 360)
+    ring = ['<g transform="rotate(-90 %s %s)">' % (cx, cy)]
+    legend = ['<div class="legend">']
+    cum = 0.0
+    for it in items:
+        cls = f"s{it['slot']}" if it.get("slot") else "other"
+        clsf = f"{cls}f" if cls != "other" else "otherf"
+        clsbg = f"{cls}bg" if cls != "other" else "otherbg"
+        frac = it["value"] / total
+        seg_len = circumference * frac
+        visible = max(seg_len - gap_len, 0.5)
+        offset = -(cum + gap_len / 2)
+        pct = round(frac * 100)
+        tip = f"{it['label']} · {it['value']:,}건 ({pct}%)"
+        ring.append(
+            f'<circle cx="{cx}" cy="{cy}" r="{r:.1f}" fill="none" stroke-width="{stroke}" '
+            f'class="{cls}" stroke-dasharray="{visible:.1f} {circumference - visible:.1f}" '
+            f'stroke-dashoffset="{offset:.1f}" data-tip="{_esc(tip)}"/>')
+        legend.append(
+            f'<div class="legend-item"><span class="legend-swatch {clsbg}"></span>'
+            f'{_esc(it["label"])} <span class="muted">{it["value"]:,}건 · {pct}%</span></div>')
+        cum += seg_len
+    ring.append("</g>")
+    legend.append("</div>")
+    svg = [f'<svg viewBox="0 0 {size} {size}" role="img" class="chart donut">']
+    svg += ring
+    svg.append(f'<text x="{cx}" y="{cy - 3}" text-anchor="middle" class="donut-total">{total:,}</text>')
+    if center_label:
+        svg.append(f'<text x="{cx}" y="{cy + 15}" text-anchor="middle" class="tick">{_esc(center_label)}</text>')
+    svg.append("</svg>")
+    return f'<div class="donut-wrap">{"".join(svg)}{"".join(legend)}</div>'
 
 
 def heatmap(rows: list[dict], xlabels: list[str], width: int = 860,

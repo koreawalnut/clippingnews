@@ -81,6 +81,29 @@ def _rising_keywords(conn, days: int, limit: int = 8) -> tuple[list[dict], int]:
     return out[:limit], base_total
 
 
+def _category_groups(cats: list, cat_options: list[dict]) -> list[dict]:
+    """원본 카테고리별 언급을 categories.yaml 대분류(그룹)로 접어 고정 색 슬롯을 부여.
+
+    슬롯은 그룹의 yaml 등장 순서(1..N)로 고정 → 리포트마다 같은 그룹이 늘 같은 색.
+    그룹에 속하지 않은 카테고리는 '기타'(회색, slot=None)로 합산.
+    도넛 표시용으로 값 내림차순 정렬하되 '기타'는 항상 맨 뒤."""
+    cat_to_slot: dict[str, int] = {}
+    by_slot: dict[int, dict] = {}
+    for i, opt in enumerate(cat_options, 1):
+        by_slot[i] = {"name": opt["group"], "slot": i, "value": 0, "n_kw": 0}
+        for c in opt["cats"]:
+            cat_to_slot[c] = i
+    other = {"name": "기타", "slot": None, "value": 0, "n_kw": 0}
+    for c in cats:
+        slot = cat_to_slot.get(c["category"])
+        tgt = by_slot.get(slot, other)
+        tgt["value"] += c["mentions"]
+        tgt["n_kw"] += c["n_kw"]
+    groups = [g for g in list(by_slot.values()) + [other] if g["value"] > 0]
+    groups.sort(key=lambda g: (g["slot"] is None, -g["value"]))
+    return groups
+
+
 def build_report_data(conn, days: int = 7) -> dict:
     cur = {r["term"]: r for r in db.top_keywords(conn, days=days, limit=15)}
     prev_rows = conn.execute(
@@ -116,7 +139,7 @@ def build_report_data(conn, days: int = 7) -> dict:
         (f"-{days} days",),
     ).fetchall()
     candidates = conn.execute(
-        "SELECT term, note FROM keywords WHERE status='candidate' ORDER BY id DESC LIMIT 15"
+        "SELECT id, term, note FROM keywords WHERE status='candidate' ORDER BY id DESC LIMIT 15"
     ).fetchall()
     per_source = conn.execute(
         """
@@ -235,13 +258,15 @@ def build_report_data(conn, days: int = 7) -> dict:
     laws_upcoming = conn.execute(
         "SELECT COUNT(*) AS n FROM law_events WHERE effective >= date('now')").fetchone()["n"]
     kw_mentions = sum(c["mentions"] for c in cats)
+    cat_groups = _category_groups(cats, db.category_options())
 
     return {"days": days, "n_articles": n_articles, "top": top, "rising": rising,
             "base_total": base_total, "new_active": new_active,
             "hot_candidates": hot_candidates,
             "official": official, "candidates": candidates, "per_source": per_source,
             "dates": dates, "daily": daily, "prev_articles": prev_articles,
-            "cats": cats, "heat_rows": heat_rows, "n_official": n_official,
+            "cats": cats, "cat_groups": cat_groups, "heat_rows": heat_rows,
+            "n_official": n_official,
             "laws_upcoming": laws_upcoming, "kw_mentions": kw_mentions}
 
 
