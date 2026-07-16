@@ -118,7 +118,7 @@
 <div class="card" id="impact">
   <h2>AI 교안 영향 분석
     <span class="sub">공식 개정이유 기반 — 기존 교육과정에서 수정할 부분 짚기
-      {% if law.impact_updated %} · {{ law.impact_model }} · {{ (law.impact_updated or '')[:16] }} UTC{% endif %}
+      {% if law.impact_updated %} · {{ law.impact_model }} · {{ (law.impact_updated | kst or '')[:16] }} KST{% endif %}
     </span>
   </h2>
   <div class="no-print" style="margin-bottom:8px">

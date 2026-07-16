@@ -47,7 +47,7 @@
     <tr><th>발견 내용</th><th>키워드</th><th>링크</th><th style="width:340px">처리</th></tr>
     {% for c in candidates %}
     <tr>
-      <td>{{ c.name }}<div class="small muted">{{ (c.found_at or '')[:10] }}</div></td>
+      <td>{{ c.name }}<div class="small muted">{{ (c.found_at | kst or '')[:10] }}</div></td>
       <td class="small">{{ c.keyword or '' }}</td>
       <td class="small">
         {% if c.found_url %}<a href="{{ c.found_url }}" target="_blank" rel="noopener">발견된 링크 ↗</a><br>{% endif %}
@@ -80,7 +80,7 @@
       <td class="small"><a href="{{ e.profile_url }}" target="_blank" rel="noopener">프로필 ↗</a>
         {% if e.source_url %} · <a href="{{ e.source_url }}" target="_blank" rel="noopener">근거 ↗</a>{% endif %}</td>
       <td class="small muted">{{ e.note or '' }}</td>
-      <td class="small muted">{{ (e.added_at or '')[:10] }}</td>
+      <td class="small muted">{{ (e.added_at | kst or '')[:10] }}</td>
       <td><form method="post" action="/experts/{{ e.id }}/delete"><button class="ghost">삭제</button></form></td>
     </tr>
     {% endfor %}

@@ -22,7 +22,7 @@
   <table>
     <tr><th style="width:90px">발행</th><th>제목</th><th style="width:180px">출처</th></tr>
     {% for a in rows %}
-    <tr><td class="small muted">{{ (a.published_at or '')[:10] }}</td>
+    <tr><td class="small muted">{{ (a.published_at | kst or '')[:10] }}</td>
         <td><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a></td>
         <td class="small">{{ a.source_name }} <span class="tier">{{ a.tier }}</span></td></tr>
     {% endfor %}

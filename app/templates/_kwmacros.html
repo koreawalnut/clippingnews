@@ -30,7 +30,7 @@
     {% if c.examples %}
       {% for a in c.examples %}
       <div><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a>
-        <span class="muted">— {{ a.source_name }} <span class="tier">{{ a.tier }}</span> {{ (a.published_at or '')[:10] }}</span></div>
+        <span class="muted">— {{ a.source_name }} <span class="tier">{{ a.tier }}</span> {{ (a.published_at | kst or '')[:10] }}</span></div>
       {% endfor %}
     {% else %}<span class="muted">제목 일치 기사 없음(스니펫에서 탐지)</span>{% endif %}
   </td>

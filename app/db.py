@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -18,6 +18,15 @@ ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "clipping.db"
 CONFIG_DIR = ROOT / "config"
 WIKI_DIR = ROOT / "courseWiki"
+
+# 시각 정책: 저장은 UTC(utcnow), 화면 표시·일자 집계는 KST(UTC+9) 기준
+KST = timezone(timedelta(hours=9))
+KST_SQL = "+9 hours"  # SQLite 날짜 함수용 UTC→KST 시프트 (예: date(col, KST_SQL))
+
+
+def kst_today():
+    """KST 기준 오늘 (서버 시간대와 무관하게 일정)."""
+    return datetime.now(KST).date()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources(
@@ -287,7 +296,7 @@ def top_keywords(conn, days: int = 7, limit: int = 20, status: str = "active"):
 def keyword_daily_series(conn, keyword_id: int, days: int = 30):
     return conn.execute(
         """
-        SELECT date(a.published_at) AS d, COUNT(*) AS n
+        SELECT date(a.published_at, '+9 hours') AS d, COUNT(*) AS n
         FROM article_keywords ak JOIN articles a ON a.id = ak.article_id
         WHERE ak.keyword_id = ? AND a.published_at >= datetime('now', ?)
         GROUP BY d ORDER BY d
@@ -304,7 +313,7 @@ def keywords_weekly_matrix(conn, keyword_ids: list[int], weeks: int = 8):
     rows = conn.execute(
         f"""
         SELECT ak.keyword_id AS kid,
-               date(a.published_at, 'weekday 0', '-6 days') AS wk,
+               date(a.published_at, '+9 hours', 'weekday 0', '-6 days') AS wk,
                COUNT(*) AS n
         FROM article_keywords ak JOIN articles a ON a.id = ak.article_id
         WHERE ak.keyword_id IN ({ph}) AND a.published_at >= datetime('now', ?)

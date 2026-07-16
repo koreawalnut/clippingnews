@@ -127,7 +127,7 @@ async function saveThenPrint(days){
   <h2>공식 발표 (T1)</h2>
   <table>
     {% for o in d.official %}
-    <tr><td class="small muted" style="width:90px">{{ (o.published_at or '')[:10] }}</td>
+    <tr><td class="small muted" style="width:90px">{{ (o.published_at | kst or '')[:10] }}</td>
         <td><a href="{{ o.url }}" target="_blank" rel="noopener">{{ o.title }}</a>
             <span class="small muted">— {{ o.source_name }}</span></td></tr>
     {% else %}

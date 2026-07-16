@@ -31,7 +31,7 @@
     <h2>공식 발표 <span class="sub">T1 소스 최신</span></h2>
     <table>
       {% for a in official %}
-      <tr><td class="small muted" style="white-space:nowrap">{{ (a.published_at or '')[:10] }}</td>
+      <tr><td class="small muted" style="white-space:nowrap">{{ (a.published_at | kst or '')[:10] }}</td>
           <td><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a>
               <span class="small muted">— {{ a.source_name }}</span></td></tr>
       {% endfor %}
@@ -59,7 +59,7 @@
   <table>
     <tr><th style="width:90px">발행</th><th>제목</th><th style="width:170px">출처</th></tr>
     {% for a in latest %}
-    <tr><td class="small muted">{{ (a.published_at or '')[:10] }}</td>
+    <tr><td class="small muted">{{ (a.published_at | kst or '')[:10] }}</td>
         <td><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a></td>
         <td class="small">{{ a.source_name }} <span class="tier">{{ a.tier }}</span></td></tr>
     {% endfor %}

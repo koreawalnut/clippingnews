@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 
 from . import db
 from .keywords import STOPWORDS
@@ -12,8 +12,8 @@ REPORT_DIR = db.WIKI_DIR / "리포트"
 
 
 def _date_axis(days: int) -> list[str]:
-    """오늘 포함 최근 days일의 고정 날짜축 (미래 발행일 오염 방지, 빈 날짜 0 채움용)."""
-    today = date.today()
+    """오늘(KST) 포함 최근 days일의 고정 날짜축 (미래 발행일 오염 방지, 빈 날짜 0 채움용)."""
+    today = db.kst_today()
     return [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
 
 
@@ -154,7 +154,7 @@ def build_report_data(conn, days: int = 7) -> dict:
     # ── 차트용 데이터 ──
     dates = _date_axis(days)
     daily_raw = {r["d"]: r["n"] for r in conn.execute(
-        "SELECT date(published_at) d, COUNT(*) n FROM articles "
+        "SELECT date(published_at, '+9 hours') d, COUNT(*) n FROM articles "
         "WHERE published_at >= datetime('now', ?) GROUP BY d",
         (f"-{days} days",)).fetchall()}
     daily = [(d, daily_raw.get(d, 0)) for d in dates]
@@ -182,7 +182,7 @@ def build_report_data(conn, days: int = 7) -> dict:
         ph = ",".join("?" * len(heat_terms))
         kd = conn.execute(
             f"""
-            SELECT k.term, date(a.published_at) d, COUNT(*) n
+            SELECT k.term, date(a.published_at, '+9 hours') d, COUNT(*) n
             FROM article_keywords ak
             JOIN keywords k ON k.id=ak.keyword_id
             JOIN articles a ON a.id=ak.article_id
@@ -204,7 +204,7 @@ def build_report_data(conn, days: int = 7) -> dict:
             x["spark"] = row["values"]
         else:
             kd = {r["d"]: r["n"] for r in conn.execute(
-                """SELECT date(a.published_at) d, COUNT(*) n
+                """SELECT date(a.published_at, '+9 hours') d, COUNT(*) n
                    FROM article_keywords ak
                    JOIN keywords k ON k.id=ak.keyword_id AND k.term=?
                    JOIN articles a ON a.id=ak.article_id
@@ -217,12 +217,12 @@ def build_report_data(conn, days: int = 7) -> dict:
         """
         SELECT k.id, k.term, k.category, COUNT(*) AS mentions,
                COUNT(DISTINCT a.source_id) AS n_sources,
-               MIN(date(a.published_at)) AS first_date
+               MIN(date(a.published_at, '+9 hours')) AS first_date
         FROM article_keywords ak
         JOIN keywords k ON k.id=ak.keyword_id AND k.status='active'
         JOIN articles a ON a.id=ak.article_id
         GROUP BY k.id
-        HAVING first_date >= date('now', ?)
+        HAVING first_date >= date('now', '+9 hours', ?)
         ORDER BY mentions DESC LIMIT 10
         """,
         (f"-{days} days",)).fetchall()
@@ -256,7 +256,7 @@ def build_report_data(conn, days: int = 7) -> dict:
         "WHERE s.tier='T1' AND a.published_at >= datetime('now', ?)",
         (f"-{days} days",)).fetchone()["n"]
     laws_upcoming = conn.execute(
-        "SELECT COUNT(*) AS n FROM law_events WHERE effective >= date('now')").fetchone()["n"]
+        "SELECT COUNT(*) AS n FROM law_events WHERE effective >= date('now', '+9 hours')").fetchone()["n"]
     kw_mentions = sum(c["mentions"] for c in cats)
     cat_groups = _category_groups(cats, db.category_options())
 
@@ -273,7 +273,7 @@ def build_report_data(conn, days: int = 7) -> dict:
 def write_report_md(conn, days: int = 7) -> str:
     d = build_report_data(conn, days)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    today = date.today()
+    today = db.kst_today()
     path = REPORT_DIR / f"{today.strftime('%Y%m%d')}-최근{days}일-트렌드리포트.md"
     L = [
         "---",

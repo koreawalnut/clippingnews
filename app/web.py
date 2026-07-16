@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 import markdown as md
 
-from . import charts, company, curriculum, db, experts_auto, export, keywords, llm, podcast, report, scheduler, thumbnail, wiki
+from . import charts, company, curriculum, db, experts_auto, export, jobs, keywords, llm, podcast, report, scheduler, thumbnail, wiki
 
 
 @asynccontextmanager
@@ -28,6 +28,21 @@ async def _lifespan(app: FastAPI):
 
 app = FastAPI(title="ClippingNews", lifespan=_lifespan)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
+def _kst_filter(value):
+    """UTC 저장 문자열('YYYY-MM-DD HH:MM:SS')을 KST로 변환해 표시. 날짜만 있으면 그대로."""
+    if not value:
+        return ""
+    s = str(value)
+    try:
+        dt = datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return s  # 'YYYY-MM-DD' 등 시각 없는 값은 변환 대상 아님
+    return (dt + timedelta(hours=9)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+templates.env.filters["kst"] = _kst_filter
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE_RE = re.compile(r"(?:\+82|0\d{1,2})[-.\s]?\d{3,4}[-.\s]?\d{4}")
@@ -40,7 +55,7 @@ def conn_dep():
 
 
 def _week_starts(n: int = 8) -> list[str]:
-    today = date.today()
+    today = db.kst_today()
     monday = today - timedelta(days=today.weekday())
     return [(monday - timedelta(weeks=i)).isoformat() for i in range(n - 1, -1, -1)]
 
@@ -63,7 +78,8 @@ def index(request: Request, days: int = 7, msg: str = ""):
                 "SELECT COUNT(*) n FROM articles WHERE published_at>=datetime('now','-7 days')").fetchone()["n"],
             "articles_total": conn.execute("SELECT COUNT(*) n FROM articles").fetchone()["n"],
             "new_today": conn.execute(
-                "SELECT COUNT(*) n FROM articles WHERE collected_at>=date('now')").fetchone()["n"],
+                "SELECT COUNT(*) n FROM articles "
+                "WHERE date(collected_at, '+9 hours') = date('now', '+9 hours')").fetchone()["n"],
             "sources_active": conn.execute("SELECT COUNT(*) n FROM sources WHERE active=1").fetchone()["n"],
             "sources_failing": conn.execute(
                 """SELECT COUNT(*) n FROM sources s WHERE s.active=1 AND (
@@ -183,7 +199,7 @@ def keyword_detail(request: Request, kid: int, msg: str = ""):
         raw = {r["d"]: r["n"] for r in db.keyword_daily_series(conn, kid, days=30)}
         pts = []
         for i in range(29, -1, -1):
-            d = (date.today() - timedelta(days=i)).isoformat()
+            d = (db.kst_today() - timedelta(days=i)).isoformat()
             pts.append((d, raw.get(d, 0)))
         articles = db.articles_for_keyword(conn, kid, limit=50)
         related = db.related_keywords(conn, kid)
@@ -199,6 +215,8 @@ def keyword_detail(request: Request, kid: int, msg: str = ""):
         llm_ready = bool(llm.load_config()["provider"])
         audio = podcast.audio_path(kid)
         thumb = thumbnail.thumb_path(kid)
+        pod_job = jobs.status(f"podcast:{kid}")
+        thumb_job = jobs.status(f"thumbnail:{kid}")
         return templates.TemplateResponse(request, "keyword_detail.html", {
             "kw": kw, "articles": articles, "related": related, "experts": experts,
             "spark_svg": charts.sparkline(pts), "msg": msg,
@@ -207,6 +225,9 @@ def keyword_detail(request: Request, kid: int, msg: str = ""):
             "pod_audio_ver": int(audio.stat().st_mtime) if audio.exists() else 0,
             "thumb_ready": thumbnail.ready(),
             "thumb_ver": int(thumb.stat().st_mtime) if thumb.exists() else 0,
+            "pod_job": pod_job, "thumb_job": thumb_job,
+            "jobs_running": [k for k, j in (("podcast", pod_job), ("thumbnail", thumb_job))
+                             if j and j["status"] == "running"],
             "concept_html": concept_html, "quiz_html": quiz_html, "llm_ready": llm_ready,
             "cat_options": db.category_options(),
             "expert_search": experts_auto.sourcing_links(kw["term"]),
@@ -246,35 +267,41 @@ def make_quiz(kid: int, n: int = Form(5)):
 
 @app.post("/keyword/{kid}/podcast")
 def make_podcast(kid: int):
-    """개념 정리 → 대본 생성(LLM) → 오디오 합성(Gemini TTS). 합성 실패 시 대본은 유지."""
-    conn = conn_dep()
-    try:
+    """개념 정리 → 대본 생성(LLM) → 오디오 합성(Gemini TTS). 수 분 걸리므로 백그라운드 실행."""
+    def work(conn):
         podcast.generate_script(conn, kid)
         try:
             podcast.generate_audio(conn, kid)
-            msg = "팟캐스트 생성 완료"
+            return "팟캐스트 생성 완료"
         except llm.LLMError as e:
-            msg = f"대본은 생성됐으나 오디오 합성 실패: {e}"
-        return RedirectResponse(f"/keyword/{kid}?msg={quote(msg)}#podcast", status_code=303)
-    except llm.LLMError as e:
-        return RedirectResponse(f"/keyword/{kid}?msg={quote('팟캐스트 실패: ' + str(e))}#podcast",
-                                status_code=303)
-    finally:
-        conn.close()
+            return f"대본은 생성됐으나 오디오 합성 실패: {e}"
+
+    if jobs.start(f"podcast:{kid}", "팟캐스트 생성", work):
+        msg = "팟캐스트 생성을 시작했습니다 — 완료되면 자동으로 표시됩니다"
+    else:
+        msg = "이미 팟캐스트 작업이 진행 중입니다"
+    return RedirectResponse(f"/keyword/{kid}?msg={quote(msg)}#podcast", status_code=303)
 
 
 @app.post("/keyword/{kid}/podcast/audio")
 def make_podcast_audio(kid: int):
-    """저장된 대본 재사용, 오디오만 재합성 (보이스·모델 변경 후 다시 듣기용)."""
-    conn = conn_dep()
-    try:
+    """저장된 대본 재사용, 오디오만 재합성 (보이스·모델 변경 후 다시 듣기용). 백그라운드 실행."""
+    def work(conn):
         podcast.generate_audio(conn, kid)
-        return RedirectResponse(f"/keyword/{kid}?msg={quote('오디오 재합성 완료')}#podcast", status_code=303)
-    except llm.LLMError as e:
-        return RedirectResponse(f"/keyword/{kid}?msg={quote('오디오 합성 실패: ' + str(e))}#podcast",
-                                status_code=303)
-    finally:
-        conn.close()
+        return "오디오 재합성 완료"
+
+    if jobs.start(f"podcast:{kid}", "오디오 재합성", work):
+        msg = "오디오 재합성을 시작했습니다 — 완료되면 자동으로 표시됩니다"
+    else:
+        msg = "이미 팟캐스트 작업이 진행 중입니다"
+    return RedirectResponse(f"/keyword/{kid}?msg={quote(msg)}#podcast", status_code=303)
+
+
+@app.get("/keyword/{kid}/jobs")
+def keyword_jobs(kid: int):
+    """상세 화면 폴링용 작업 상태 JSON."""
+    return {"podcast": jobs.status(f"podcast:{kid}"),
+            "thumbnail": jobs.status(f"thumbnail:{kid}")}
 
 
 @app.get("/keyword/{kid}/podcast.wav")
@@ -295,16 +322,16 @@ def podcast_audio(kid: int, download: int = 0):
 
 @app.post("/keyword/{kid}/thumbnail")
 def make_thumbnail(kid: int):
-    """키워드·개념 정리 기반 썸네일 생성 (Gemini 이미지, 266×155)."""
-    conn = conn_dep()
-    try:
+    """키워드·개념 정리 기반 썸네일 생성 (Gemini 이미지, 266×155). 백그라운드 실행."""
+    def work(conn):
         thumbnail.generate(conn, kid)
-        return RedirectResponse(f"/keyword/{kid}?msg={quote('썸네일 생성 완료')}#thumbnail", status_code=303)
-    except llm.LLMError as e:
-        return RedirectResponse(f"/keyword/{kid}?msg={quote('썸네일 생성 실패: ' + str(e))}#thumbnail",
-                                status_code=303)
-    finally:
-        conn.close()
+        return "썸네일 생성 완료"
+
+    if jobs.start(f"thumbnail:{kid}", "썸네일 생성", work):
+        msg = "썸네일 생성을 시작했습니다 — 완료되면 자동으로 표시됩니다"
+    else:
+        msg = "이미 썸네일 작업이 진행 중입니다"
+    return RedirectResponse(f"/keyword/{kid}?msg={quote(msg)}#thumbnail", status_code=303)
 
 
 @app.get("/keyword/{kid}/thumbnail.png")
@@ -435,11 +462,11 @@ def laws_page(request: Request, msg: str = ""):
     try:
         upcoming = conn.execute(
             """SELECT l.*, s.category AS area FROM law_events l JOIN sources s ON s.id=l.source_id
-               WHERE l.effective >= date('now','localtime')
+               WHERE l.effective >= date('now', '+9 hours')
                ORDER BY l.effective ASC, l.promulgated DESC LIMIT 150""").fetchall()
         recent = conn.execute(
             """SELECT l.*, s.category AS area FROM law_events l JOIN sources s ON s.id=l.source_id
-               WHERE l.promulgated IS NOT NULL AND l.promulgated <= date('now','localtime')
+               WHERE l.promulgated IS NOT NULL AND l.promulgated <= date('now', '+9 hours')
                ORDER BY l.promulgated DESC LIMIT 150""").fetchall()
         matcher = keywords.Matcher(keywords.load_dictionary())
         active_kw = {r["term"]: r["id"] for r in conn.execute(
@@ -450,7 +477,7 @@ def laws_page(request: Request, msg: str = ""):
                 "SELECT law_id, term, source FROM law_impact_keywords "
                 "ORDER BY (source!='manual'), at DESC").fetchall():
             stored_kw.setdefault(r["law_id"], []).append({"term": r["term"], "source": r["source"]})
-        today = date.today()
+        today = db.kst_today()
 
         def enrich(rows):
             out = []
@@ -516,7 +543,7 @@ def law_detail(request: Request, lid: int, msg: str = ""):
         dday = None
         if law["effective"]:
             try:
-                dday = (date.fromisoformat(law["effective"]) - date.today()).days
+                dday = (date.fromisoformat(law["effective"]) - db.kst_today()).days
             except ValueError:
                 pass
         # 제·개정문(개정이유·신구 대비 포함) 공식 팝업 — law.go.kr 항목만
@@ -900,7 +927,7 @@ def report_page(request: Request, days: int = 7, msg: str = ""):
              "swatch": charts.TIER_CLS[t].replace("f", "bg")}
             for t in sorted({s["tier"] for s in shown if s["tier"] in charts.TIER_CLS})]
         return templates.TemplateResponse(request, "report.html", {
-            "d": data, "days": days, "today": date.today().isoformat(), "msg": msg,
+            "d": data, "days": days, "today": db.kst_today().isoformat(), "msg": msg,
             "cat_options": db.category_options(),
             "max_top": max((x["mentions"] for x in data["top"]), default=1) or 1,
             "rest_sources": {"n": len(rest), "total": sum(s["n"] for s in rest)},
