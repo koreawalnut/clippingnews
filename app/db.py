@@ -140,9 +140,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if cols and "contact_hint" not in cols:
         conn.execute("ALTER TABLE expert_candidates ADD COLUMN contact_hint TEXT")
     kcols = {r["name"] for r in conn.execute("PRAGMA table_info(keywords)").fetchall()}
-    # AI 개념 정리·퀴즈(LLM 생성) 저장 컬럼
+    # AI 개념 정리·퀴즈·팟캐스트 대본·썸네일(생성 AI) 저장 컬럼
     for col in ("concept_md", "concept_updated", "concept_model",
-                "quiz_md", "quiz_updated", "quiz_model"):
+                "quiz_md", "quiz_updated", "quiz_model",
+                "podcast_md", "podcast_updated", "podcast_model",
+                "thumb_updated", "thumb_model"):
         if kcols and col not in kcols:
             conn.execute(f"ALTER TABLE keywords ADD COLUMN {col} TEXT")
     scols = {r["name"] for r in conn.execute("PRAGMA table_info(sources)").fetchall()}

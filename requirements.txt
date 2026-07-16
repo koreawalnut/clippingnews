@@ -6,3 +6,4 @@ pyyaml
 python-multipart
 markdown
 python-docx
+pillow

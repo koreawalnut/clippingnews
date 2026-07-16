@@ -64,6 +64,72 @@
   {% endif %}
 </div>
 
+<div class="card" id="podcast">
+  <h2>팟캐스트 <span class="sub">개념 정리를 2인 대담 오디오로 변환
+    {% if kw.podcast_updated %} · {{ kw.podcast_model }} · {{ (kw.podcast_updated or '')[:16] }} UTC{% endif %}
+  </span></h2>
+  <div class="no-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    {% if not pod_ready %}
+    <span class="notice" style="display:inline-block">팟캐스트 TTS가 설정되지 않았습니다 —
+      <a href="/settings">설정</a>에서 Gemini API 키를 등록하세요.</span>
+    {% elif not kw.concept_md %}
+    <span class="muted small">먼저 위 <b>AI 개념 정리</b>를 생성하면 팟캐스트로 만들 수 있습니다.</span>
+    {% else %}
+    <form method="post" action="/keyword/{{ kw.id }}/podcast" style="display:inline"
+          onsubmit="this.querySelector('button').textContent='생성 중… (1~3분 소요)';">
+      <button>{{ '팟캐스트 재생성' if kw.podcast_md else '팟캐스트 생성' }}</button>
+    </form>
+    {% if kw.podcast_md %}
+    <form method="post" action="/keyword/{{ kw.id }}/podcast/audio" style="display:inline"
+          onsubmit="this.querySelector('button').textContent='합성 중…';">
+      <button class="ghost" title="대본은 그대로 두고 오디오만 다시 합성 (설정에서 보이스 변경 후 사용)">오디오만 재합성</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% if pod_audio_ver %}
+  <audio controls preload="none" style="width:100%;max-width:560px"
+         src="/keyword/{{ kw.id }}/podcast.wav?v={{ pod_audio_ver }}"></audio>
+  <p class="small"><a href="/keyword/{{ kw.id }}/podcast.wav?download=1">WAV 다운로드</a></p>
+  {% endif %}
+  {% if kw.podcast_md %}
+  <details style="margin-top:8px">
+    <summary class="small muted" style="cursor:pointer">대본 보기</summary>
+    <pre style="white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.7;margin-top:8px">{{ kw.podcast_md }}</pre>
+  </details>
+  {% elif pod_ready and kw.concept_md %}
+  <p class="muted small">아직 생성된 팟캐스트가 없습니다. 버튼을 누르면 대본 각색(LLM) 후 오디오를 합성합니다.</p>
+  {% endif %}
+</div>
+
+<div class="card" id="thumbnail">
+  <h2>썸네일 <span class="sub">연수 시스템 규격 266×155 · 키워드·개념 정리 기반 생성
+    {% if kw.thumb_updated %} · {{ kw.thumb_model }} · {{ (kw.thumb_updated or '')[:16] }} UTC{% endif %}
+  </span></h2>
+  <div class="no-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    {% if not thumb_ready %}
+    <span class="notice" style="display:inline-block">썸네일 생성이 설정되지 않았습니다 —
+      <a href="/settings">설정</a>에서 Gemini API 키를 등록하세요.</span>
+    {% else %}
+    <form method="post" action="/keyword/{{ kw.id }}/thumbnail" style="display:inline"
+          onsubmit="this.querySelector('button').textContent='생성 중… (수십 초 소요)';">
+      <button>{{ '썸네일 재생성' if thumb_ver else '썸네일 생성' }}</button>
+    </form>
+    {% if not kw.concept_md %}
+    <span class="small muted">AI 개념 정리가 있으면 내용을 반영해 더 주제에 맞게 생성됩니다.</span>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% if thumb_ver %}
+  <img src="/keyword/{{ kw.id }}/thumbnail.png?v={{ thumb_ver }}" width="266" height="155"
+       alt="{{ kw.term }} 썸네일" style="border:1px solid var(--border);border-radius:8px;display:block">
+  <p class="small"><a href="/keyword/{{ kw.id }}/thumbnail.png?download=1">PNG 다운로드</a>
+    <span class="muted">· 266×155px — 연수 시스템에 바로 사용 가능</span></p>
+  {% elif thumb_ready %}
+  <p class="muted small">아직 생성된 썸네일이 없습니다. 재생성할 때마다 다른 구도로 생성됩니다.</p>
+  {% endif %}
+</div>
+
 <div class="card" id="quiz">
   <h2>연수 퀴즈
     <span class="sub">이해도 점검용 4지선다 자동 생성

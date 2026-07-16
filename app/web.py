@@ -12,12 +12,12 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 import markdown as md
 
-from . import charts, company, curriculum, db, experts_auto, export, keywords, llm, report, scheduler, wiki
+from . import charts, company, curriculum, db, experts_auto, export, keywords, llm, podcast, report, scheduler, thumbnail, wiki
 
 
 @asynccontextmanager
@@ -197,10 +197,16 @@ def keyword_detail(request: Request, kid: int, msg: str = ""):
         if "quiz_md" in kw.keys() and kw["quiz_md"]:
             quiz_html = md.markdown(kw["quiz_md"], extensions=["tables"])
         llm_ready = bool(llm.load_config()["provider"])
+        audio = podcast.audio_path(kid)
+        thumb = thumbnail.thumb_path(kid)
         return templates.TemplateResponse(request, "keyword_detail.html", {
             "kw": kw, "articles": articles, "related": related, "experts": experts,
             "spark_svg": charts.sparkline(pts), "msg": msg,
             "note_exists": note_path.exists(), "note_path": str(note_path),
+            "pod_ready": podcast.tts_ready(),
+            "pod_audio_ver": int(audio.stat().st_mtime) if audio.exists() else 0,
+            "thumb_ready": thumbnail.ready(),
+            "thumb_ver": int(thumb.stat().st_mtime) if thumb.exists() else 0,
             "concept_html": concept_html, "quiz_html": quiz_html, "llm_ready": llm_ready,
             "cat_options": db.category_options(),
             "expert_search": experts_auto.sourcing_links(kw["term"]),
@@ -238,12 +244,95 @@ def make_quiz(kid: int, n: int = Form(5)):
         conn.close()
 
 
+@app.post("/keyword/{kid}/podcast")
+def make_podcast(kid: int):
+    """개념 정리 → 대본 생성(LLM) → 오디오 합성(Gemini TTS). 합성 실패 시 대본은 유지."""
+    conn = conn_dep()
+    try:
+        podcast.generate_script(conn, kid)
+        try:
+            podcast.generate_audio(conn, kid)
+            msg = "팟캐스트 생성 완료"
+        except llm.LLMError as e:
+            msg = f"대본은 생성됐으나 오디오 합성 실패: {e}"
+        return RedirectResponse(f"/keyword/{kid}?msg={quote(msg)}#podcast", status_code=303)
+    except llm.LLMError as e:
+        return RedirectResponse(f"/keyword/{kid}?msg={quote('팟캐스트 실패: ' + str(e))}#podcast",
+                                status_code=303)
+    finally:
+        conn.close()
+
+
+@app.post("/keyword/{kid}/podcast/audio")
+def make_podcast_audio(kid: int):
+    """저장된 대본 재사용, 오디오만 재합성 (보이스·모델 변경 후 다시 듣기용)."""
+    conn = conn_dep()
+    try:
+        podcast.generate_audio(conn, kid)
+        return RedirectResponse(f"/keyword/{kid}?msg={quote('오디오 재합성 완료')}#podcast", status_code=303)
+    except llm.LLMError as e:
+        return RedirectResponse(f"/keyword/{kid}?msg={quote('오디오 합성 실패: ' + str(e))}#podcast",
+                                status_code=303)
+    finally:
+        conn.close()
+
+
+@app.get("/keyword/{kid}/podcast.wav")
+def podcast_audio(kid: int, download: int = 0):
+    p = podcast.audio_path(kid)
+    if not p.exists():
+        return RedirectResponse(f"/keyword/{kid}?msg={quote('오디오가 아직 없습니다')}", status_code=303)
+    if download:
+        conn = conn_dep()
+        try:
+            kw = conn.execute("SELECT term FROM keywords WHERE id=?", (kid,)).fetchone()
+        finally:
+            conn.close()
+        name = f"{kw['term']}-팟캐스트.wav" if kw else f"podcast-{kid}.wav"
+        return FileResponse(p, media_type="audio/wav", filename=name)
+    return FileResponse(p, media_type="audio/wav")
+
+
+@app.post("/keyword/{kid}/thumbnail")
+def make_thumbnail(kid: int):
+    """키워드·개념 정리 기반 썸네일 생성 (Gemini 이미지, 266×155)."""
+    conn = conn_dep()
+    try:
+        thumbnail.generate(conn, kid)
+        return RedirectResponse(f"/keyword/{kid}?msg={quote('썸네일 생성 완료')}#thumbnail", status_code=303)
+    except llm.LLMError as e:
+        return RedirectResponse(f"/keyword/{kid}?msg={quote('썸네일 생성 실패: ' + str(e))}#thumbnail",
+                                status_code=303)
+    finally:
+        conn.close()
+
+
+@app.get("/keyword/{kid}/thumbnail.png")
+def thumbnail_image(kid: int, download: int = 0):
+    p = thumbnail.thumb_path(kid)
+    if not p.exists():
+        return RedirectResponse(f"/keyword/{kid}?msg={quote('썸네일이 아직 없습니다')}", status_code=303)
+    if download:
+        conn = conn_dep()
+        try:
+            kw = conn.execute("SELECT term FROM keywords WHERE id=?", (kid,)).fetchone()
+        finally:
+            conn.close()
+        name = f"{kw['term']}-썸네일.png" if kw else f"thumbnail-{kid}.png"
+        return FileResponse(p, media_type="image/png", filename=name)
+    return FileResponse(p, media_type="image/png")
+
+
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, msg: str = ""):
     cfg = llm.load_config()
     api_keys = db.load_api_keys()
     return templates.TemplateResponse(request, "settings.html",
                                       {"cfg": cfg, "defaults": llm.DEFAULT_MODELS,
+                                       "pod": podcast.load_config(), "pod_models": podcast.TTS_MODELS,
+                                       "pod_voices": podcast.VOICES,
+                                       "thumb": thumbnail.load_config(),
+                                       "thumb_models": thumbnail.IMAGE_MODELS,
                                        "fss_set": bool((api_keys.get("fss") or "").strip()),
                                        "lawgo_set": bool((api_keys.get("lawgo") or "").strip()), "msg": msg})
 
@@ -299,6 +388,44 @@ def settings_test():
         return RedirectResponse(f"/settings?msg={quote('연결 성공 — 응답: ' + out)}", status_code=303)
     except llm.LLMError as e:
         return RedirectResponse(f"/settings?msg={quote('연결 실패: ' + str(e))}", status_code=303)
+
+
+@app.post("/settings/podcast")
+def settings_podcast(api_key: str = Form(""), model: str = Form(""),
+                     voice_host: str = Form("Kore"), voice_guest: str = Form("Puck")):
+    existing = podcast.load_config()
+    # 키 입력란이 비어 있으면 기존 키 유지(마스킹 표시 대응)
+    key = api_key.strip() or existing["api_key"]
+    podcast.save_config(key, model.strip() or podcast.TTS_MODELS[0], voice_host, voice_guest)
+    return RedirectResponse(f"/settings?msg={quote('팟캐스트 설정 저장 완료')}", status_code=303)
+
+
+@app.post("/settings/podcast/test")
+def settings_podcast_test():
+    try:
+        out = podcast.test_tts()
+        return RedirectResponse(f"/settings?msg={quote('TTS 연결 성공 — ' + out)}", status_code=303)
+    except llm.LLMError as e:
+        return RedirectResponse(f"/settings?msg={quote('TTS 연결 실패: ' + str(e))}", status_code=303)
+
+
+@app.post("/settings/thumbnail")
+def settings_thumbnail(api_key: str = Form(""), model: str = Form(""), style: str = Form("")):
+    existing = thumbnail.load_config()
+    # 키 입력란이 비어 있으면 기존 키 유지(마스킹 표시 대응)
+    key = api_key.strip() or existing["api_key"]
+    thumbnail.save_config(key, model.strip() or thumbnail.IMAGE_MODELS[0],
+                          style.strip() or thumbnail.DEFAULT_STYLE)
+    return RedirectResponse(f"/settings?msg={quote('썸네일 설정 저장 완료')}", status_code=303)
+
+
+@app.post("/settings/thumbnail/test")
+def settings_thumbnail_test():
+    try:
+        out = thumbnail.test_gen()
+        return RedirectResponse(f"/settings?msg={quote('이미지 생성 성공 — ' + out)}", status_code=303)
+    except llm.LLMError as e:
+        return RedirectResponse(f"/settings?msg={quote('이미지 생성 실패: ' + str(e))}", status_code=303)
 
 
 @app.get("/laws", response_class=HTMLResponse)

@@ -12,8 +12,26 @@ import re
 import zipfile
 from xml.sax.saxutils import escape
 
-_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+# 링크 표시 텍스트는 이스케이프(\[ \])와 한 겹의 대괄호쌍([제목])을 허용 —
+# LLM이 [[뉴스프레소] 제목](url), [\[1\]](url) 같은 형태를 만들기 때문.
+_LINK_RE = re.compile(r"\[((?:[^\[\]\\]|\\.|\[[^\]]*\])*)\]\((https?://[^)\s]+)\)")
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
+
+# 각주형 인용 표기 정리(clean mode) — 본문에 남으면 지저분함.
+#   [\[1\]](url), [15](url) 등 숫자 각주 링크 → 통째로 제거(표시 텍스트도 각주번호라 무의미)
+_CITE_LINK_RE = re.compile(r"\s*\[\\?\[?\s*\d+(?:\s*,\s*\d+)*\s*\\?\]?\]\(https?://[^)\s]+\)")
+#   [10, 15], [3, 8] 같은 URL 없는 각주 마커
+_CITE_BARE_RE = re.compile(r"\s*\[\s*\d+(?:\s*,\s*\d+)*\s*\]")
+_UNESCAPE_BRACKET_RE = re.compile(r"\\([\[\]])")
+
+
+def _declutter(text: str) -> str:
+    """각주형 인용 링크·마커를 제거하고 남은 이스케이프/공백을 정리."""
+    text = _CITE_LINK_RE.sub("", text)
+    text = _CITE_BARE_RE.sub("", text)
+    text = _UNESCAPE_BRACKET_RE.sub(r"\1", text)          # \[ \] → [ ]
+    text = re.sub(r"\s+([.,);])", r"\1", text)            # 마커 제거로 생긴 " ." → "."
+    return re.sub(r"[ \t]{2,}", " ", text).strip()
 
 
 # ---------------------------------------------------------------- 마크다운 파싱
@@ -30,13 +48,19 @@ def _bold_segs(text: str) -> list[tuple[str, bool, str | None]]:
     return segs
 
 
-def _inline(text: str) -> list[tuple[str, bool, str | None]]:
-    """텍스트를 (문자열, 굵게, 링크URL) 세그먼트 목록으로 분해."""
+def _inline(text: str, keep_links: bool = True) -> list[tuple[str, bool, str | None]]:
+    """텍스트를 (문자열, 굵게, 링크URL) 세그먼트 목록으로 분해.
+    keep_links=False면 각주형 인용을 걷어내고 남은 링크는 표시 텍스트만 남긴다."""
+    if not keep_links:
+        text = _declutter(text)
     segs, pos = [], 0
     for m in _LINK_RE.finditer(text):
         if m.start() > pos:
             segs += _bold_segs(text[pos:m.start()])
-        segs.append((m.group(1), False, m.group(2)))
+        if keep_links:
+            segs.append((m.group(1), False, m.group(2)))
+        else:
+            segs += _bold_segs(m.group(1))
         pos = m.end()
     if pos < len(text):
         segs += _bold_segs(text[pos:])
@@ -107,13 +131,13 @@ _DOCX_STYLES = {"h1": "Heading 1", "h2": "Heading 2", "h3": "Heading 3",
                 "text": None}
 
 
-def to_docx(md_text: str) -> bytes:
+def to_docx(md_text: str, keep_links: bool = False) -> bytes:
     from docx import Document
 
     doc = Document()
     for kind, text in parse_outline_md(md_text):
         p = doc.add_paragraph(style=_DOCX_STYLES[kind])
-        for seg, bold, url in _inline(text):
+        for seg, bold, url in _inline(text, keep_links):
             if url:
                 _docx_hyperlink(p, url, seg)
             else:
@@ -223,14 +247,14 @@ _HWPX_SECPR = (
 _HWPX_CHAR = {"h1": 2, "h2": 3, "h3": 4, "quote": 5, "bullet": 0, "check": 0, "text": 0}
 
 
-def _hwpx_para(kind: str, text: str, first: bool = False) -> str:
+def _hwpx_para(kind: str, text: str, first: bool = False, keep_links: bool = False) -> str:
     base = _HWPX_CHAR[kind]
     if kind == "bullet":
         text = "• " + text
     runs = []
     if first:  # 첫 문단에 구역 설정(secPr)·단 설정(colPr) 포함 — HWPX 필수 구조
         runs.append(f'<hp:run charPrIDRef="{base}">{_HWPX_SECPR}</hp:run>')
-    for seg, bold, url in _inline(text):
+    for seg, bold, url in _inline(text, keep_links):
         cid = 1 if (bold and base == 0) else base
         s = escape(seg) + (f" ({escape(url)})" if url else "")
         runs.append(f'<hp:run charPrIDRef="{cid}"><hp:t>{s}</hp:t></hp:run>')
@@ -240,9 +264,10 @@ def _hwpx_para(kind: str, text: str, first: bool = False) -> str:
             + "".join(runs) + "</hp:p>")
 
 
-def to_hwpx(md_text: str, title: str = "강의 목차 초안") -> bytes:
+def to_hwpx(md_text: str, title: str = "강의 목차 초안", keep_links: bool = False) -> bytes:
     blocks = parse_outline_md(md_text) or [("text", "")]
-    paras = [_hwpx_para(k, t, first=(i == 0)) for i, (k, t) in enumerate(blocks)]
+    paras = [_hwpx_para(k, t, first=(i == 0), keep_links=keep_links)
+             for i, (k, t) in enumerate(blocks)]
     section = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" '

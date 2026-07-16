@@ -20,6 +20,8 @@ logs/
 # ── 민감 정보: API 키 (절대 커밋 금지) ──
 config/llm.yaml
 config/apikeys.yaml
+config/podcast.yaml
+config/thumbnail.yaml
 .env
 *.key
 
