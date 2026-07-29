@@ -7,3 +7,4 @@ python-multipart
 markdown
 python-docx
 pillow
+imageio-ffmpeg

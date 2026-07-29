@@ -13,26 +13,40 @@ from . import db
 
 _LOCK = threading.Lock()
 _JOBS: dict[str, dict] = {}
+_current = threading.local()  # 실행 중인 스레드가 자신의 작업 키를 알아내기 위한 스레드 로컬
 
 
 def status(key: str) -> dict | None:
-    """작업 상태 사본: {status: running|done|error, label, message, started, finished}"""
+    """작업 상태 사본: {status, label, message, progress, started, finished}"""
     with _LOCK:
         j = _JOBS.get(key)
         return dict(j) if j else None
 
 
+def set_progress(text: str) -> None:
+    """현재 실행 중인 백그라운드 작업(호출 스레드)의 개략적 진행 상황을 갱신.
+    jobs.start()로 실행된 fn 안에서 호출해야 의미가 있다(그 밖에서는 조용히 무시)."""
+    key = getattr(_current, "key", None)
+    if not key:
+        return
+    with _LOCK:
+        if key in _JOBS:
+            _JOBS[key]["progress"] = text
+
+
 def start(key: str, label: str, fn) -> bool:
     """fn(conn)을 백그라운드 스레드로 실행. 이미 진행 중이면 False.
-    fn이 반환한 문자열은 완료 메시지로, 예외 메시지는 오류 메시지로 보관된다."""
+    fn이 반환한 문자열은 완료 메시지로, 예외 메시지는 오류 메시지로 보관된다.
+    fn 내부에서 set_progress()를 호출하면 그 텍스트가 상태에 실시간 반영된다."""
     with _LOCK:
         j = _JOBS.get(key)
         if j and j["status"] == "running":
             return False
-        _JOBS[key] = {"status": "running", "label": label, "message": "",
+        _JOBS[key] = {"status": "running", "label": label, "message": "", "progress": "",
                       "started": db.utcnow(), "finished": ""}
 
     def run():
+        _current.key = key  # 이 스레드 안에서의 set_progress() 호출이 이 작업을 가리키게 함
         conn = db.get_conn()  # sqlite 연결은 스레드 안에서 생성해야 한다
         try:
             db.init_db(conn)

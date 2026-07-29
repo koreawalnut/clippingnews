@@ -149,13 +149,19 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if cols and "contact_hint" not in cols:
         conn.execute("ALTER TABLE expert_candidates ADD COLUMN contact_hint TEXT")
     kcols = {r["name"] for r in conn.execute("PRAGMA table_info(keywords)").fetchall()}
-    # AI 개념 정리·퀴즈·팟캐스트 대본·썸네일(생성 AI) 저장 컬럼
+    # AI 개념 정리·퀴즈·팟캐스트 대본·썸네일·쇼츠(생성 AI) 저장 컬럼
     for col in ("concept_md", "concept_updated", "concept_model",
                 "quiz_md", "quiz_updated", "quiz_model",
                 "podcast_md", "podcast_updated", "podcast_model",
-                "thumb_updated", "thumb_model"):
+                "thumb_updated", "thumb_model",
+                "shorts_brief", "shorts_updated", "shorts_model"):
         if kcols and col not in kcols:
             conn.execute(f"ALTER TABLE keywords ADD COLUMN {col} TEXT")
+    # 후보 자동 분류(triage): 추적가치 점수·소스수
+    if kcols and "score" not in kcols:
+        conn.execute("ALTER TABLE keywords ADD COLUMN score REAL DEFAULT 0")
+    if kcols and "n_sources" not in kcols:
+        conn.execute("ALTER TABLE keywords ADD COLUMN n_sources INTEGER DEFAULT 0")
     scols = {r["name"] for r in conn.execute("PRAGMA table_info(sources)").fetchall()}
     if scols and "kind" not in scols:
         conn.execute("ALTER TABLE sources ADD COLUMN kind TEXT DEFAULT 'rss'")
@@ -422,12 +428,15 @@ def candidates_count(conn) -> int:
 
 
 def candidates_page(conn, limit: int = 30, offset: int = 0):
-    """후보 키워드 한 페이지 + 각 후보의 근거 기사(현재 페이지 분만 조회 → 로드 시간 절감)."""
+    """후보 키워드 한 페이지 + 각 후보의 근거 기사(현재 페이지 분만 조회 → 로드 시간 절감).
+    추적가치 점수(score) 높은 순으로 정렬 — 의미 있는 후보가 먼저 검토되게 한다."""
     rows = conn.execute(
-        "SELECT id, term, note FROM keywords WHERE status='candidate' ORDER BY id DESC LIMIT ? OFFSET ?",
+        "SELECT id, term, note, score, n_sources FROM keywords WHERE status='candidate' "
+        "ORDER BY score DESC, id DESC LIMIT ? OFFSET ?",
         (limit, offset),
     ).fetchall()
     return [{"id": c["id"], "term": c["term"], "note": c["note"],
+             "score": c["score"], "n_sources": c["n_sources"],
              "examples": articles_for_candidate(conn, c["term"])} for c in rows]
 
 

@@ -94,6 +94,10 @@ def main() -> int:
         collector.collect_all(conn)
         keywords.analyze(conn)
         keywords.discover_candidates(conn)
+        if keywords.load_settings()["auto_triage"]:
+            res = keywords.triage_candidates(conn, use_llm=True)
+            if res["promoted"]:
+                keywords.analyze(conn, reanalyze=True)
         wiki.write_all_notes(conn)
     elif args.cmd == "serve":
         import uvicorn

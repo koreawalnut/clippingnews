@@ -37,7 +37,36 @@
 
 <div class="card">
   <h2>후보 키워드 <span class="sub">자동 발견 — 승인하면 용어사전(terms-custom.yaml)에 추가되고 전체 재분석 · 근거 기사로 포함 여부·분류 판단</span>
-    <span class="sub">전체 {{ cand_total }}개</span></h2>
+    <span class="sub">전체 {{ cand_total }}개 · 추적가치 점수순</span></h2>
+
+  <div class="no-print" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+    {% if triage_job and triage_job.status == 'running' %}
+    <span class="chip">⏳ 후보 자동 분류 진행 중…</span>
+    <span id="triage-progress" class="small muted">{{ triage_job.progress or '준비 중…' }}</span>
+    {% else %}
+    <form method="post" action="/keywords/triage" style="display:inline"
+          onsubmit="this.querySelector('button').textContent='요청 중…';">
+      <button title="여러 소스에서 반복 언급된 후보는 자동 승격하고, 추적 가치 낮은 것은 자동 보관합니다{% if not llm_ready %} (LLM 미설정이라 규칙 기준으로만 동작){% endif %}">
+        후보 자동 분류 실행</button>
+    </form>
+    {% if triage_job and triage_job.status == 'done' %}
+    <span class="small" style="color:var(--good)">{{ triage_job.message }}</span>
+    {% elif triage_job and triage_job.status == 'error' %}
+    <span class="small notice" style="display:inline-block">분류 실패: {{ triage_job.message }}</span>
+    {% endif %}
+    {% endif %}
+    <form method="post" action="/keywords/auto-triage" style="display:inline-flex;align-items:center;gap:6px">
+      <label class="small muted" style="display:inline-flex;align-items:center;gap:5px">
+        <input type="checkbox" name="on" value="1" {% if auto_triage %}checked{% endif %}
+               onchange="this.form.submit()"> 수집 때마다 자동 분류
+      </label>
+    </form>
+    {% if not llm_ready %}<span class="small muted">· LLM 미설정: 규칙(소스·빈도)만으로 분류. <a href="/settings">설정</a>에서 등록하면 의미 판정까지</span>{% endif %}
+  </div>
+  <p class="small muted" style="margin:0 0 10px">
+    자동 승격: 서로 다른 소스 여러 곳에서 반복 언급된 후보(또는 정부·한은 등장) → 활성 등록.
+    자동 보관: 추적 가치 낮은 후보 → 검토 큐에서 제외(복구 가능). 애매한 것만 아래 목록에 남습니다.</p>
+
   {% if candidates %}
   <table>
     <thead><tr><th style="width:160px">후보 · 근거</th><th>최근 기사(포함/분류 판단용)</th><th style="width:300px">처리</th></tr></thead>
@@ -73,4 +102,21 @@ async function loadMore(btn) {
   btn.textContent = `더 보기 (${total - next}개 남음)`;
 }
 </script>
+{% if triage_job and triage_job.status == 'running' %}
+<script>
+// 후보 자동 분류 진행 중 — 3초마다 상태 확인해 끝나면 새로고침
+(function(){
+  var timer = setInterval(async function(){
+    try{
+      var r = await fetch('/keywords/triage/status');
+      if (!r.ok) return;
+      var j = await r.json();
+      var el = document.getElementById('triage-progress');
+      if (el && j.triage && j.triage.progress) el.textContent = j.triage.progress;
+      if (j.triage && j.triage.status !== 'running'){ clearInterval(timer); location.reload(); }
+    }catch(e){}
+  }, 3000);
+})();
+</script>
+{% endif %}
 {% endblock %}

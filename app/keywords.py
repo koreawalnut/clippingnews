@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -31,16 +31,28 @@ STOPWORDS = set("""
 미래 비용 절감 만원 청년 게시판 게임 대상 혁신 디지털 투자 고객 브리핑 논의 방안 마련 강조 공동 최고 최신 세대 시대 미리 우수 혜택 혜성
 보도자료 설명회 간담회 개소식 기념사 공모 개시 점검 협약 참석 위원 회의 자문 개정안 입법예고 시행령 보고 부총리 차관 국장 과장 사무관
 매수 매도 종목 반등 폭락 개미 개미들 지금 오른 내린 핵심 경쟁 계약 건설 전망치 목표가 상한가 하한가 신고가 저가 고가 프리미엄 미리보기 기대감 승부수
+연간 반기 상반기 하반기 월간 매년 매월 매주 매일 금년 작년 재작년 연초 연말 월초 월말 상순 중순 하순 봄 여름 가을 겨울 향후 이후 이전 당시 현재 당분간 조만간 기간 시점 무렵
+있습니다 제공 특화 안정 마감 절차 피해 온라인 오프라인 평균 확정 무료 유료 방침 입장 상황 상태 필요 가능 여부 중심 관심 계기 차원 부문 분야 측면 형태 정도 이상 이하 미만 초과 각종 다양 관계 목적 결정 판단 추가 제외 포함 반영 축소 증가 감소 급증 급감 확산 완화 지연 조정 회복 둔화
+시간 이어 활용 구축 목표 대응 현장 실시 확보 성과 방문 참여 운영 개막 출범 착수 돌입 관측 예정 추정 집계 발생 확산 시행 적용 활성화 본격 잇달 잇따 나서 밝혀 드러 관련해
+광주 대구 인천 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주 수도권 지방 지역 전국 도시 지원금 보조금 상반 하반
 the and for with from this that will has have are was were been being new more most over under after before into
 how why what when where which your their about could should would than then them they there here just like also
 says said amid best top guide free full first last next year week today daily news update online digital global
 payments payment banking finance financial money market stock price launch launches report data using use users
 time open based vision context show ask make made need needs help still very much many good great real world work coding
+paper study studies research results result method methods model models approach propose proposed novel framework
+analysis dataset datasets training performance evaluation experiment experiments benchmark toward towards via review
+system systems network networks learning deep neural language large scale efficient robust general via case cases
 """.split())
 
 _HANGUL_RE = re.compile(r"[가-힣]")
-# 한글 토큰 끝의 흔한 조사 제거용
-_JOSA_RE = re.compile(r"(은|는|이|가|을|를|의|에|에서|으로|로|와|과|도|만|보다|까지|부터|라며|이라고|했다|한다|된다)$")
+# 한글 토큰 끝의 흔한 조사·서술형 어미 제거용(긴 어미 먼저 — 명사만 남긴다).
+# 예: 상장됩니다→상장, 확대했습니다→확대, 스테이블코인이→스테이블코인
+_JOSA_RE = re.compile(
+    r"(했습니다|됐습니다|합니다|습니다|됩니다|입니다|이라며|라며|이라고|했다|한다|된다|이다"
+    r"|은|는|이|가|을|를|의|에서|에|으로|로|와|과|도|만|보다|까지|부터)$")
+# 통째로 서술어/문장조각인 토큰(어미로 끝남)은 아예 후보에서 뺀다 — 명사가 아님
+_PREDICATE_END = re.compile(r"(습니다|ㅂ니다|됩니다|입니다|십시오|하세요|해요|어요|아요|였다|웠다|졌다)$")
 
 
 def _load_yaml_terms(path: Path) -> list[dict]:
@@ -156,64 +168,116 @@ def _alias_texts(dictionary: list[dict]) -> set[str]:
     return out
 
 
+# ── 토큰 추출·통계 (후보 발견 + 자동 분류가 공유) ────────────────
+
+def _english_key(tok: str) -> str | None:
+    """영어 토큰을 후보로 받을지 판정하고 저장 키를 돌려준다(아니면 None).
+
+    받는 것: 대문자 약어(ADR·HBM·LLM·ETF·GPT-4·K-IFRS) / 내부 대문자·숫자를 가진 고유명(OpenAI·Web3).
+    버리는 것: 일상어·학술 상용어 등 평범한 소문자/제목대문자 단어(model, results, Market, Nvidia).
+      → 논문·기사에 흔한 일반 영어가 후보로 밀려드는 것을 막는다.
+    """
+    core = tok.strip(".-")
+    if not core or core.lower() in STOPWORDS:
+        return None
+    # 대문자 약어(숫자·하이픈 허용): ADR·HBM·LLM·ETF·CBDC·GPT-4·K-IFRS·COVID19
+    up = core.replace("-", "")
+    if up.isupper() and up.isalnum() and any(c.isalpha() for c in up) and 2 <= len(up) <= 8:
+        return core
+    # 고유명: 소문자를 포함하면서 (첫 글자 외 대문자) 또는 (숫자)를 가진 경우 — OpenAI·Web3·iPhone
+    if re.search(r"[a-z]", tok) and (re.search(r"[A-Z]", tok[1:]) or re.search(r"\d", tok)):
+        if 2 <= len(core) <= 15:
+            return tok
+    return None
+
+
+def _extract_tokens(title: str, known: set[str]) -> list[str]:
+    """제목에서 후보가 될 만한 토큰(한글 명사구·영어 약어/고유명)만 뽑는다."""
+    out = []
+    for tok in re.findall(r"[A-Za-z][A-Za-z0-9.\-]{1,15}", title):
+        if tok.lower() in known:
+            continue
+        key = _english_key(tok)
+        if key:
+            out.append(key)
+    for tok in re.findall(r"[가-힣]{2,10}", title):
+        if _PREDICATE_END.search(tok):  # '있습니다'류 통짜 서술어는 제외
+            continue
+        tok = _JOSA_RE.sub("", tok)     # 명사만 남기고 조사·어미 제거
+        if _PREDICATE_END.search(tok):  # 어미 제거 후에도 서술어면 제외
+            continue
+        if not (2 <= len(tok) <= 8) or tok in STOPWORDS or tok.lower() in known:
+            continue
+        if any(tok in k or k in tok for k in known if _HANGUL_RE.search(k)):  # 별칭 조각 제외
+            continue
+        out.append(tok)
+    return out
+
+
+def _is_noise(term: str) -> bool:
+    """일반어·지명·서술어 등 키워드로 부적절한 토큰인지(기존 후보 정리에 사용)."""
+    t = (term or "").strip()
+    return t.lower() in STOPWORDS or bool(_PREDICATE_END.search(t))
+
+
+def _title_stats(conn, days: int, known: set[str]) -> dict[str, dict]:
+    """최근 days일 제목을 스캔해 토큰별 통계를 만든다.
+    반환: {token: {occ, sources:set, t1:bool, days:set}}"""
+    rows = conn.execute(
+        """SELECT a.title, a.source_id, s.tier, date(a.published_at, '+9 hours') AS d
+           FROM articles a JOIN sources s ON s.id = a.source_id
+           WHERE a.published_at >= datetime('now', ?)""", (f"-{days} days",)
+    ).fetchall()
+    stats: dict[str, dict] = {}
+    for r in rows:
+        is_t1 = r["tier"] == "T1"
+        for tok in set(_extract_tokens(r["title"], known)):  # 한 제목 내 중복은 1회
+            st = stats.setdefault(tok, {"occ": 0, "sources": set(), "t1": False, "days": set()})
+            st["occ"] += 1
+            st["sources"].add(r["source_id"])
+            st["days"].add(r["d"])
+            if is_t1:
+                st["t1"] = True
+    return stats
+
+
+def _score(occ: int, n_sources: int, is_t1: bool, n_days: int) -> float:
+    """후보의 '추적 가치' 점수. 소스 다양성을 가장 크게 본다(한 매체 반복 ≠ 이슈)."""
+    return round(n_sources * 10 + min(occ, 20) + (15 if is_t1 else 0) + min(n_days, 7) * 3, 1)
+
+
 def discover_candidates(conn, days: int = 14, min_count: int = 4, top: int = 30) -> list[tuple[str, int]]:
-    """최근 제목에서 사전 밖 빈출 토큰을 후보 키워드로 등록.
+    """최근 제목에서 사전 밖 빈출 토큰을 후보 키워드로 등록(점수·소스수 저장).
 
     T1(정부·한은) 제목에 등장한 토큰은 임계값을 2회로 완화 — 정부 발표 용어는
     언급 빈도가 낮아도 정책적으로 중요한 경우가 많다(예: 중복상장).
     """
     dictionary = load_dictionary()
     known = _alias_texts(dictionary)
-    rows = conn.execute(
-        """SELECT a.title, s.tier FROM articles a JOIN sources s ON s.id=a.source_id
-           WHERE a.published_at >= datetime('now', ?)""", (f"-{days} days",)
-    ).fetchall()
-    counter: Counter[str] = Counter()
-    t1_tokens: set[str] = set()
-    for r in rows:
-        title = r["title"]
-        is_t1 = r["tier"] == "T1"
-        # 영문 토큰: 전부 대문자 약어(3자 이상) 또는 4자 이상 단어만
-        for tok in re.findall(r"[A-Za-z][A-Za-z0-9.\-]{2,15}", title):
-            low = tok.lower()
-            if low in STOPWORDS or low in known:
-                continue
-            if not (tok.isupper() and len(tok) >= 3) and len(tok) < 4:
-                continue
-            key = tok if tok.isupper() else low
-            counter[key] += 1
-            if is_t1:
-                t1_tokens.add(key)
-        # 한글 토큰(조사 제거 후 2~8자)
-        for tok in re.findall(r"[가-힣]{2,10}", title):
-            tok = _JOSA_RE.sub("", tok)
-            if not (2 <= len(tok) <= 8) or tok in STOPWORDS or tok.lower() in known:
-                continue
-            # 기존 별칭의 부분문자열이면 제외(예: '스테이블코' 조각)
-            if any(tok in k or k in tok for k in known if _HANGUL_RE.search(k)):
-                continue
-            counter[tok] += 1
-            if is_t1:
-                t1_tokens.add(tok)
+    stats = _title_stats(conn, days, known)
     now = db.utcnow()
     existing = {r["term"] for r in conn.execute("SELECT term FROM keywords").fetchall()}
-    # 전체 토큰을 순회해 기준 충족분을 모으고, T1 등장 토큰을 우선 등록
+    # 기준 충족분을 모으고, T1 등장 토큰을 우선 등록
     # (빈출 상위만 훑으면 저빈도·고중요 T1 용어(예: 중복상장)가 검토조차 안 되는 문제 방지)
     eligible = []
-    for tok, n in counter.most_common():
-        need = 2 if tok in t1_tokens else min_count  # T1 등장 토큰은 완화
-        if n >= need and tok not in existing:
-            eligible.append((tok, n))
-    t1_first = sorted(eligible, key=lambda x: (x[0] not in t1_tokens, -x[1]))
+    for tok, st in stats.items():
+        if tok in existing:
+            continue
+        need = 2 if st["t1"] else min_count  # T1 등장 토큰은 완화
+        if st["occ"] >= need:
+            eligible.append((tok, st))
+    eligible.sort(key=lambda x: (not x[1]["t1"], -x[1]["occ"]))
     out = []
-    for tok, n in t1_first[: top * 2]:
-        origin = " · 정부발표(T1) 포함" if tok in t1_tokens else ""
+    for tok, st in eligible[: top * 2]:
+        occ, ns, t1, nd = st["occ"], len(st["sources"]), st["t1"], len(st["days"])
+        origin = " · 정부발표(T1) 포함" if t1 else ""
         conn.execute(
-            "INSERT OR IGNORE INTO keywords(term,category,status,first_seen,note) "
-            "VALUES(?, '후보', 'candidate', ?, ?)",
-            (tok, now, f"최근 {days}일 제목에서 {n}회 출현{origin}"),
+            "INSERT OR IGNORE INTO keywords(term,category,status,first_seen,note,score,n_sources) "
+            "VALUES(?, '후보', 'candidate', ?, ?, ?, ?)",
+            (tok, now, f"최근 {days}일 제목에서 {occ}회·소스 {ns}곳{origin}",
+             _score(occ, ns, t1, nd), ns),
         )
-        out.append((tok, n))
+        out.append((tok, occ))
     conn.commit()
     print(f"[discover] 후보 키워드 {len(out)}건 등록 (최근 {days}일, {min_count}회 이상)")
     return out
@@ -245,6 +309,191 @@ def approve_candidate(conn, keyword_id: int, category: str = "사용자정의") 
         terms.append({"term": row["term"], "category": category, "aliases": []})
     _write_custom(terms)
     return row["term"]
+
+
+# ── 후보 자동 분류(triage): 자동 승격 + 자동 보관 ────────────────────
+
+SETTINGS_PATH = db.CONFIG_DIR / "keywords.yaml"
+
+# 승격은 LLM '주제어' 판정으로만 한다(빈도·소스 수만으로 올리면 일반어가 잘못 승격됨).
+# 아래 값은 LLM 미사용 시 '아주 약한 후보'를 규칙 보관하는 하한선으로만 쓴다.
+PROMOTE_OCC = 6          # 총 출현(제목) 하한
+FRESH_DAYS = 3           # 갓 발견된 후보는 자동 보관 보류(성장 기회를 준다)
+TRIAGE_WINDOW = 30       # 재평가용 제목 스캔 창(일)
+AUTO_CATEGORY = "미분류"  # 자동 승격 키워드 분류(사용자가 나중에 재분류)
+
+
+def load_settings() -> dict:
+    cfg = {}
+    if SETTINGS_PATH.exists():
+        cfg = yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8")) or {}
+    return {"auto_triage": cfg.get("auto_triage", True)}
+
+
+def save_settings(auto_triage: bool) -> None:
+    SETTINGS_PATH.write_text(
+        "# 후보 키워드 자동 분류 설정 — 웹 '설정' 화면에서 관리\n"
+        + yaml.safe_dump({"auto_triage": bool(auto_triage)}, allow_unicode=True, sort_keys=False),
+        encoding="utf-8")
+
+
+def _is_fresh(first_seen: str | None, now: datetime) -> bool:
+    if not first_seen:
+        return False
+    try:
+        dt = datetime.strptime(first_seen[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return False
+    return (now - dt) < timedelta(days=FRESH_DAYS)
+
+
+def batch_approve(conn, items: list[tuple[int, str, str]], category: str = AUTO_CATEGORY) -> list[str]:
+    """여러 후보를 한 번에 active로 승격(terms-custom.yaml은 한 번만 기록).
+    items: [(keyword_id, term, note)]"""
+    if not items:
+        return []
+    terms = _load_yaml_terms(CUSTOM_PATH)
+    have = {t["term"] for t in terms}
+    excluded = load_excluded()
+    ex_changed = False
+    for kid, term, note in items:
+        conn.execute("UPDATE keywords SET status='active', category=?, note=? WHERE id=?",
+                     (category, note, kid))
+        if term in excluded:
+            excluded.discard(term)
+            ex_changed = True
+        if term not in have:
+            terms.append({"term": term, "category": category, "aliases": []})
+            have.add(term)
+    conn.commit()
+    if ex_changed:
+        save_excluded(excluded)
+    _write_custom(terms)
+    return [t for _, t, _ in items]
+
+
+def batch_demote(conn, id_terms: list[tuple[int, str]], note: str) -> list[str]:
+    """자동 승격됐던 활성 키워드를 되돌린다: terms-custom.yaml에서 제거 + 태깅 삭제 + status=archived.
+    id_terms: [(keyword_id, term)]. (사람이 직접 분류한 키워드는 호출측에서 대상에서 뺀다)"""
+    if not id_terms:
+        return []
+    kill = {term for _, term in id_terms}
+    _write_custom([t for t in _load_yaml_terms(CUSTOM_PATH) if t["term"] not in kill])
+    for kid, _term in id_terms:
+        conn.execute("DELETE FROM article_keywords WHERE keyword_id=?", (kid,))
+        conn.execute("UPDATE keywords SET status='archived', note=? WHERE id=?", (note, kid))
+    conn.commit()
+    return list(kill)
+
+
+def _llm_partition(conn, band: list[dict]) -> tuple[set[int], set[int]]:
+    """경계선 후보를 LLM으로 KEEP/DROP 분류. 반환: (keep_ids, drop_ids).
+    LLM이 판정을 빠뜨린 항목은 보수적으로 KEEP도 DROP도 아닌 '검토 유지'로 남긴다."""
+    from . import llm
+    items = []
+    for c in band:
+        ex = db.articles_for_candidate(conn, c["term"], limit=1)
+        ctx = ex[0]["title"][:50] if ex else ""
+        items.append((c["term"], ctx))
+    verdicts = llm.classify_keywords(items)  # {term: "KEEP"/"DROP"}
+    keep, drop = set(), set()
+    for c in band:
+        v = verdicts.get(c["term"])
+        if v == "KEEP":
+            keep.add(c["id"])
+        elif v == "DROP":
+            drop.add(c["id"])
+    return keep, drop
+
+
+def triage_candidates(conn, use_llm: bool = True, progress=None) -> dict:
+    """후보 키워드를 재평가하고, 자동 승격됐던 활성 키워드도 다시 점검한다.
+
+    승격은 반드시 LLM '주제어' 판정을 거친다 — 빈도·소스 수만으로 올리면 일반어('시간','활용' 등)가
+    오히려 점수가 높아 잘못 승격되기 때문이다. 휴리스틱은 순위·자동 보관에만 쓴다.
+
+    후보:  일반어/지명/서술어 → 즉시 보관 · 갓 나온 것(FRESH_DAYS) → 보류
+           나머지 → LLM KEEP→승격 / DROP→보관 (LLM 없으면 약한 것만 규칙 보관, 승격 없음)
+    활성(자동 승격분, 분류=미분류): 일반어 → 강등 · LLM DROP → 강등 (사람이 분류한 키워드는 건드리지 않음)
+    반환: {reviewed, promoted, archived, demoted, kept}. (승격/강등이 있으면 호출측에서 재분석)
+    """
+    from . import llm
+    llm_on = use_llm and bool(llm.load_config()["provider"])
+    dictionary = load_dictionary()
+    known = _alias_texts(dictionary)
+    if progress:
+        progress("제목 스캔·점수 계산 중…")
+    stats = _title_stats(conn, TRIAGE_WINDOW, known)
+    cands = conn.execute(
+        "SELECT id, term, first_seen FROM keywords WHERE status='candidate'").fetchall()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)  # first_seen(naive UTC)과 비교
+
+    def st_of(term):
+        s = stats.get(term, {"occ": 0, "sources": set(), "t1": False, "days": set()})
+        return s["occ"], len(s["sources"]), s["t1"], len(s["days"])
+
+    # ── 후보 분류 ──
+    band: list[dict] = []          # LLM 판정 대상(비-노이즈, 비-신선)
+    noise_ids: list[int] = []
+    for c in cands:
+        if _is_noise(c["term"]):
+            noise_ids.append(c["id"])
+            continue
+        occ, ns, t1, nd = st_of(c["term"])
+        conn.execute("UPDATE keywords SET score=?, n_sources=? WHERE id=?",
+                     (_score(occ, ns, t1, nd), ns, c["id"]))
+        if _is_fresh(c["first_seen"], now):
+            continue  # 신선 후보는 판단 보류
+        band.append({"id": c["id"], "term": c["term"], "occ": occ, "ns": ns, "t1": t1})
+
+    promote: list[tuple[int, str, str]] = []
+    archive_ids: list[int] = []
+    if band and llm_on:
+        if progress:
+            progress(f"LLM으로 후보 {len(band)}건 의미 판정 중…")
+        keep, drop = _llm_partition(conn, band)
+        promote = [(c["id"], c["term"], "자동 승격: LLM 주제어 판정")
+                   for c in band if c["id"] in keep]
+        archive_ids = [c["id"] for c in band if c["id"] in drop]
+    elif band:
+        # LLM 미사용: 승격하지 않고, 아주 약한 것(단일 소스·저빈도·비T1)만 보관
+        archive_ids = [c["id"] for c in band
+                       if c["ns"] <= 1 and c["occ"] < PROMOTE_OCC and not c["t1"]]
+
+    # ── 활성(자동 승격분) 재점검: 잘못 올라온 일반어·비주제어를 강등 ──
+    demote: list[tuple[int, str]] = []
+    autos = conn.execute(
+        "SELECT id, term FROM keywords WHERE status='active' AND category=?", (AUTO_CATEGORY,)).fetchall()
+    llm_actives = []
+    for a in autos:
+        if _is_noise(a["term"]):
+            demote.append((a["id"], a["term"]))
+        else:
+            llm_actives.append({"id": a["id"], "term": a["term"]})
+    if llm_actives and llm_on:
+        if progress:
+            progress(f"활성 자동분류 {len(llm_actives)}건 재점검 중…")
+        _keep, drop = _llm_partition(conn, llm_actives)
+        demote += [(c["id"], c["term"]) for c in llm_actives if c["id"] in drop]
+
+    # ── 반영 ──
+    if progress:
+        progress("승격·보관·강등 반영 중…")
+    for kid in noise_ids:
+        conn.execute("UPDATE keywords SET status='archived', note=? WHERE id=?",
+                     ("자동 보관: 일반어·지명·서술어(키워드 부적합)", kid))
+    for kid in archive_ids:
+        conn.execute("UPDATE keywords SET status='archived', note=? WHERE id=?",
+                     ("자동 보관: 추적 가치 낮음(자동 분류)", kid))
+    conn.commit()
+    promoted = batch_approve(conn, promote)
+    demoted = batch_demote(conn, demote, "자동 강등: 활성 부적합(일반어·비주제어)")
+    archived = len(archive_ids) + len(noise_ids)
+    result = {"reviewed": len(cands), "promoted": len(promoted), "archived": archived,
+              "demoted": len(demoted), "kept": len(cands) - len(promoted) - archived}
+    print(f"[triage] 검토 {result['reviewed']} · 승격 {result['promoted']} · "
+          f"보관 {result['archived']} · 강등 {result['demoted']} · 유지 {result['kept']}")
+    return result
 
 
 def exclude_keyword(conn, keyword_id: int) -> str | None:

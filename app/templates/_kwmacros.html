@@ -25,7 +25,9 @@
 
 {% macro candidate_row(c, cat_options) -%}
 <tr>
-  <td><strong>{{ c.term }}</strong><div class="small muted">{{ c.note }}</div></td>
+  <td><strong>{{ c.term }}</strong>
+    {% if c.score %}<span class="tier" title="추적가치 점수(소스 다양성·빈도·T1 반영)">{{ c.score|int }}</span>{% endif %}
+    <div class="small muted">{{ c.note }}</div></td>
   <td class="small">
     {% if c.examples %}
       {% for a in c.examples %}

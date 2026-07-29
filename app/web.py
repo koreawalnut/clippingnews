@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
@@ -17,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 
 import markdown as md
 
-from . import charts, company, curriculum, db, experts_auto, export, jobs, keywords, llm, podcast, report, scheduler, thumbnail, wiki
+from . import charts, company, curriculum, db, experts_auto, export, jobs, keywords, llm, podcast, report, scheduler, shorts, thumbnail, wiki
 
 
 @asynccontextmanager
@@ -124,6 +125,10 @@ def collector_run(conn):
     results = collector.collect_all(conn)
     keywords.analyze(conn)
     keywords.discover_candidates(conn)
+    if keywords.load_settings()["auto_triage"]:  # 후보 자동 분류(요청 지연 방지 위해 LLM 없이 빠르게)
+        res = keywords.triage_candidates(conn, use_llm=False)
+        if res["promoted"] or res["demoted"]:
+            keywords.analyze(conn, reanalyze=True)
     return results
 
 
@@ -141,9 +146,43 @@ def keywords_page(request: Request, msg: str = "", q: str = ""):
         return templates.TemplateResponse(request, "keywords.html", {
             "rows": rows, "candidates": candidates, "cat_options": db.category_options(),
             "active_total": db.active_keywords_count(conn, q=q), "cand_total": db.candidates_count(conn),
-            "page": ACTIVE_PAGE, "cand_page": CAND_PAGE, "msg": msg, "q": q})
+            "page": ACTIVE_PAGE, "cand_page": CAND_PAGE, "msg": msg, "q": q,
+            "triage_job": jobs.status("kw-triage"),
+            "auto_triage": keywords.load_settings()["auto_triage"],
+            "llm_ready": bool(llm.load_config()["provider"])})
     finally:
         conn.close()
+
+
+@app.post("/keywords/triage")
+def keywords_triage():
+    """후보 키워드 전체 자동 분류(LLM 포함) — 시간이 걸리므로 백그라운드 실행."""
+    def work(conn):
+        res = keywords.triage_candidates(conn, use_llm=True, progress=jobs.set_progress)
+        if res["promoted"] or res["demoted"]:
+            jobs.set_progress("변경된 키워드를 과거 기사에 재태깅 중…")
+            keywords.analyze(conn, reanalyze=True)
+        return (f"자동 분류 완료 — 검토 {res['reviewed']} · 승격 {res['promoted']} · "
+                f"보관 {res['archived']} · 활성 강등 {res['demoted']} · 유지 {res['kept']}")
+
+    if jobs.start("kw-triage", "후보 자동 분류", work):
+        msg = "후보 자동 분류를 시작했습니다 — 완료되면 결과가 표시됩니다"
+    else:
+        msg = "이미 자동 분류가 진행 중입니다"
+    return RedirectResponse(f"/keywords?msg={quote(msg)}", status_code=303)
+
+
+@app.get("/keywords/triage/status")
+def keywords_triage_status():
+    return {"triage": jobs.status("kw-triage")}
+
+
+@app.post("/keywords/auto-triage")
+def keywords_auto_triage(on: str = Form("")):
+    """수집 때마다 후보를 자동 분류할지 On/Off."""
+    keywords.save_settings(auto_triage=bool(on))
+    state = "켬" if on else "끔"
+    return RedirectResponse(f"/keywords?msg={quote(f'수집 시 자동 분류: {state}')}", status_code=303)
 
 
 @app.get("/keywords/more", response_class=HTMLResponse)
@@ -215,8 +254,10 @@ def keyword_detail(request: Request, kid: int, msg: str = ""):
         llm_ready = bool(llm.load_config()["provider"])
         audio = podcast.audio_path(kid)
         thumb = thumbnail.thumb_path(kid)
+        video = shorts.video_path(kid)
         pod_job = jobs.status(f"podcast:{kid}")
         thumb_job = jobs.status(f"thumbnail:{kid}")
+        shorts_job = jobs.status(f"shorts:{kid}")
         return templates.TemplateResponse(request, "keyword_detail.html", {
             "kw": kw, "articles": articles, "related": related, "experts": experts,
             "spark_svg": charts.sparkline(pts), "msg": msg,
@@ -225,8 +266,16 @@ def keyword_detail(request: Request, kid: int, msg: str = ""):
             "pod_audio_ver": int(audio.stat().st_mtime) if audio.exists() else 0,
             "thumb_ready": thumbnail.ready(),
             "thumb_ver": int(thumb.stat().st_mtime) if thumb.exists() else 0,
-            "pod_job": pod_job, "thumb_job": thumb_job,
-            "jobs_running": [k for k, j in (("podcast", pod_job), ("thumbnail", thumb_job))
+            "shorts_ready": shorts.ready(),
+            "shorts_aspect": shorts.load_config()["aspect"],
+            "shorts_scenes": shorts.N_SCENES,
+            "shorts_secs": shorts.N_SCENES * shorts.SCENE_SECONDS,
+            "shorts_done_parts": shorts.done_parts(kid),
+            "shorts_ver": int(video.stat().st_mtime) if video.exists() else 0,
+            "shorts_brief": json.loads(kw["shorts_brief"]) if kw["shorts_brief"] else None,
+            "pod_job": pod_job, "thumb_job": thumb_job, "shorts_job": shorts_job,
+            "jobs_running": [k for k, j in
+                             (("podcast", pod_job), ("thumbnail", thumb_job), ("shorts", shorts_job))
                              if j and j["status"] == "running"],
             "concept_html": concept_html, "quiz_html": quiz_html, "llm_ready": llm_ready,
             "cat_options": db.category_options(),
@@ -301,7 +350,8 @@ def make_podcast_audio(kid: int):
 def keyword_jobs(kid: int):
     """상세 화면 폴링용 작업 상태 JSON."""
     return {"podcast": jobs.status(f"podcast:{kid}"),
-            "thumbnail": jobs.status(f"thumbnail:{kid}")}
+            "thumbnail": jobs.status(f"thumbnail:{kid}"),
+            "shorts": jobs.status(f"shorts:{kid}")}
 
 
 @app.get("/keyword/{kid}/podcast.wav")
@@ -350,6 +400,61 @@ def thumbnail_image(kid: int, download: int = 0):
     return FileResponse(p, media_type="image/png")
 
 
+@app.post("/keyword/{kid}/shorts")
+def make_shorts(kid: int):
+    """개념 정리 → 요약·장면 프롬프트 생성(LLM) → Veo로 장면별 영상 생성·합성. 백그라운드 실행."""
+    def work(conn):
+        shorts.build_brief(conn, kid)
+        try:
+            shorts.generate_video(conn, kid)
+            return "쇼츠 생성 완료"
+        except llm.LLMError as e:
+            done = shorts.done_parts(kid)
+            resume = (f" (완성된 장면 {done}개는 저장돼 있어 '영상만 재생성'을 누르면 이어서 진행됩니다)"
+                      if done else "")
+            return f"프롬프트는 생성됐으나 영상 생성 실패: {e}{resume}"
+
+    if jobs.start(f"shorts:{kid}", "쇼츠 생성", work):
+        msg = (f"쇼츠 생성을 시작했습니다 — 영상 {shorts.N_SCENES}편 생성 후 합성이라 "
+               "수 분~10분 이상 걸릴 수 있습니다")
+    else:
+        msg = "이미 쇼츠 작업이 진행 중입니다"
+    return RedirectResponse(f"/keyword/{kid}?msg={quote(msg)}#shorts", status_code=303)
+
+
+@app.post("/keyword/{kid}/shorts/video")
+def make_shorts_video(kid: int):
+    """저장된 장면 프롬프트 재사용, 영상만 재생성. 백그라운드 실행."""
+    def work(conn):
+        shorts.generate_video(conn, kid)
+        return "영상 재생성 완료"
+
+    done = shorts.done_parts(kid)
+    label = "영상 이어서 생성" if done else "영상 재생성"
+    if jobs.start(f"shorts:{kid}", label, work):
+        msg = (f"완성된 장면 {done}개를 재사용해 이어서 생성합니다" if done
+               else "영상 재생성을 시작했습니다 — 완료되면 자동으로 표시됩니다")
+    else:
+        msg = "이미 쇼츠 작업이 진행 중입니다"
+    return RedirectResponse(f"/keyword/{kid}?msg={quote(msg)}#shorts", status_code=303)
+
+
+@app.get("/keyword/{kid}/shorts.mp4")
+def shorts_video(kid: int, download: int = 0):
+    p = shorts.video_path(kid)
+    if not p.exists():
+        return RedirectResponse(f"/keyword/{kid}?msg={quote('쇼츠 영상이 아직 없습니다')}", status_code=303)
+    if download:
+        conn = conn_dep()
+        try:
+            kw = conn.execute("SELECT term FROM keywords WHERE id=?", (kid,)).fetchone()
+        finally:
+            conn.close()
+        name = f"{kw['term']}-쇼츠.mp4" if kw else f"shorts-{kid}.mp4"
+        return FileResponse(p, media_type="video/mp4", filename=name)
+    return FileResponse(p, media_type="video/mp4")
+
+
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, msg: str = ""):
     cfg = llm.load_config()
@@ -360,6 +465,9 @@ def settings_page(request: Request, msg: str = ""):
                                        "pod_voices": podcast.VOICES,
                                        "thumb": thumbnail.load_config(),
                                        "thumb_models": thumbnail.IMAGE_MODELS,
+                                       "sh": shorts.load_config(), "sh_models": shorts.VIDEO_MODELS,
+                                       "sh_aspects": shorts.ASPECTS,
+                                       "sh_test_job": jobs.status("shorts_test"),
                                        "fss_set": bool((api_keys.get("fss") or "").strip()),
                                        "lawgo_set": bool((api_keys.get("lawgo") or "").strip()), "msg": msg})
 
@@ -453,6 +561,35 @@ def settings_thumbnail_test():
         return RedirectResponse(f"/settings?msg={quote('이미지 생성 성공 — ' + out)}", status_code=303)
     except llm.LLMError as e:
         return RedirectResponse(f"/settings?msg={quote('이미지 생성 실패: ' + str(e))}", status_code=303)
+
+
+@app.post("/settings/shorts")
+def settings_shorts(api_key: str = Form(""), model: str = Form(""), style: str = Form(""),
+                    aspect: str = Form("16:9"), narration: str = Form(""),
+                    voice: str = Form("Charon")):
+    existing = shorts.load_config()
+    # 키 입력란이 비어 있으면 기존 키 유지(마스킹 표시 대응)
+    key = api_key.strip() or existing["api_key"]
+    shorts.save_config(key, model.strip() or shorts.VIDEO_MODELS[0],
+                       style.strip() or shorts.DEFAULT_STYLE,
+                       aspect=aspect, narration=bool(narration), voice=voice)
+    return RedirectResponse(f"/settings?msg={quote('쇼츠 설정 저장 완료')}#shorts-cfg", status_code=303)
+
+
+@app.post("/settings/shorts/test")
+def settings_shorts_test():
+    """Veo는 무료 핑이 없어 실제 8초 영상 1개를 생성해 검증 — 수 분 걸리므로 백그라운드 실행."""
+    if jobs.start("shorts_test", "쇼츠 영상 생성 테스트", lambda conn: shorts.test_gen()):
+        msg = "테스트 영상 생성을 시작했습니다 — 완료되면 아래 상태가 갱신됩니다(1~3분 소요)"
+    else:
+        msg = "이미 테스트가 진행 중입니다"
+    return RedirectResponse(f"/settings?msg={quote(msg)}#shorts-cfg", status_code=303)
+
+
+@app.get("/settings/shorts/test/status")
+def settings_shorts_test_status():
+    """설정 화면 폴링용 쇼츠 테스트 작업 상태 JSON."""
+    return {"shorts_test": jobs.status("shorts_test")}
 
 
 @app.get("/laws", response_class=HTMLResponse)

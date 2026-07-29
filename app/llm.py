@@ -439,3 +439,42 @@ def generate_quiz(conn, keyword_id: int, n: int = 5) -> str:
         (quiz, db.utcnow(), f"{cfg['provider']}/{model}", keyword_id))
     conn.commit()
     return quiz
+
+
+# ── 후보 키워드 의미 판정(배치 분류) ────────────────────────────
+
+_KW_TRIAGE_SYSTEM = """당신은 금융·AI·IT 트렌드를 추적하는 시스템의 키워드 심사자입니다.
+후보 키워드들이 '금융·AI·IT 교육/연수에서 주제로 추적할 가치가 있는가'를 판정하세요.
+
+KEEP(유지): 도메인 개념·기술·약어(예: ADR, HBM, 스테이블코인, 지급결제, 기준금리, RAG, 프로젝트 파이낸싱),
+  제도·규제·상품·시장 구조 용어 등 교육 콘텐츠의 '주제'가 될 만한 것.
+DROP(버림): 다음은 자주 나와도 반드시 버린다.
+  - 일반 동작·상태 명사: 활용, 구축, 대응, 제공, 실시, 확보, 추진, 도입, 중심, 목표, 강화, 개선, 운영, 시간, 현장
+  - 회사·기관·브랜드명 및 그 토막: 삼성전자, SK, 하이닉스, 금융위, 네이버 등(개념이 아니라 특정 주체)
+  - 인명·지명, 일회성 사건·이벤트명, 숫자·단위, 의미 불명 토막(예: 이어, 실시)
+  판정 기준은 '자주 나오는가'가 아니라 '그 자체가 교육에서 다룰 개념·기술·제도인가'이다.
+
+각 줄에 '키워드<TAB>KEEP' 또는 '키워드<TAB>DROP'만, 입력의 모든 키워드를 빠짐없이 출력하세요. 설명 금지."""
+
+_VERDICT_RE = re.compile(r"^\s*(.+?)\s*[\t:\-–\|]+\s*(KEEP|DROP)\s*$", re.I | re.M)
+
+
+def classify_keywords(items: list[tuple[str, str]], batch: int = 40) -> dict[str, str]:
+    """후보 키워드를 KEEP/DROP으로 배치 분류. items: [(term, 예시제목)]. 반환: {term: 'KEEP'|'DROP'}.
+    LLM 오류가 나는 배치는 건너뛴다(그 배치는 판정 없음 → 호출측에서 보수적으로 유지)."""
+    verdicts: dict[str, str] = {}
+    for i in range(0, len(items), batch):
+        chunk = items[i:i + batch]
+        lines = [f"{t}\t(예: {ctx})" if ctx else t for t, ctx in chunk]
+        prompt = "다음 후보 키워드들을 판정하세요:\n" + "\n".join(lines)
+        try:
+            out = complete(prompt, _KW_TRIAGE_SYSTEM, max_tokens=2048)
+        except LLMError as e:
+            print(f"[classify] 배치 {i // batch + 1} 건너뜀: {e}")
+            continue
+        valid = {t for t, _ in chunk}
+        for m in _VERDICT_RE.finditer(out):
+            term = m.group(1).strip().strip("`*").split("\t")[0].strip()
+            if term in valid:
+                verdicts[term] = m.group(2).upper()
+    return verdicts

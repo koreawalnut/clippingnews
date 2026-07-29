@@ -35,6 +35,10 @@ def run_pipeline() -> None:
         collector.collect_all(conn)
         keywords.analyze(conn)
         keywords.discover_candidates(conn)
+        if keywords.load_settings()["auto_triage"]:  # 후보 자동 분류(LLM 포함)
+            res = keywords.triage_candidates(conn, use_llm=True)
+            if res["promoted"]:
+                keywords.analyze(conn, reanalyze=True)  # 자동 승격분을 과거 기사에 소급 태깅
         wiki.write_all_notes(conn)
         last_run = datetime.now().strftime("%Y-%m-%d %H:%M")
     finally:

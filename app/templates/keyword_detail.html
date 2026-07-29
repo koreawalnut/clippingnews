@@ -140,6 +140,72 @@
   {% endif %}
 </div>
 
+<div class="card" id="shorts">
+  <h2>쇼츠 <span class="sub">개념 정리 기반 {{ shorts_scenes }}장면×8초(약 {{ shorts_secs }}초) 영상(Veo) 합성
+    {% if kw.shorts_updated %} · {{ kw.shorts_model }} · {{ (kw.shorts_updated | kst or '')[:16] }} KST{% endif %}
+  </span></h2>
+  <div class="no-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    {% if not shorts_ready %}
+    <span class="notice" style="display:inline-block">쇼츠 생성이 설정되지 않았습니다 —
+      <a href="/settings">설정</a>에서 Gemini API 키를 등록하세요.</span>
+    {% elif shorts_job and shorts_job.status == 'running' %}
+    <span class="chip">⏳ {{ shorts_job.label }} 진행 중…</span>
+    <span id="shorts-progress" class="small muted">{{ shorts_job.progress or '준비 중…' }}</span>
+    {% elif not kw.concept_md %}
+    <span class="muted small">먼저 위 <b>AI 개념 정리</b>를 생성하면 쇼츠로 만들 수 있습니다.</span>
+    {% else %}
+    {% if shorts_job and shorts_job.status == 'error' %}
+    <span class="notice" style="display:inline-block">이전 작업 실패: {{ shorts_job.message }}</span>
+    {% endif %}
+    <form method="post" action="/keyword/{{ kw.id }}/shorts" style="display:inline"
+          onsubmit="this.querySelector('button').textContent='요청 중…';">
+      <button>{{ '쇼츠 재생성' if shorts_ver else '쇼츠 생성' }}</button>
+    </form>
+    {% if shorts_brief %}
+    <form method="post" action="/keyword/{{ kw.id }}/shorts/video" style="display:inline"
+          onsubmit="this.querySelector('button').textContent='요청 중…';">
+      <button class="ghost" title="{% if shorts_done_parts %}이미 만들어진 장면은 재사용하고 남은 장면만 생성합니다{% else %}요약·프롬프트는 그대로 두고 영상만 다시 생성(같은 대본으로 다른 촬영본){% endif %}">
+        {{ '영상 이어서 생성' if shorts_done_parts else '영상만 재생성' }}</button>
+    </form>
+    {% endif %}
+    {% if shorts_done_parts %}
+    <span class="small muted">완성된 장면 {{ shorts_done_parts }}개 저장됨 — 이어서 진행할 수 있습니다</span>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% if shorts_ver %}
+  <video controls preload="none" src="/keyword/{{ kw.id }}/shorts.mp4?v={{ shorts_ver }}"
+         style="width:100%;max-width:520px;max-height:420px;border-radius:8px;display:block;background:#000"></video>
+  <p class="small"><a href="/keyword/{{ kw.id }}/shorts.mp4?download=1">MP4 다운로드</a>
+    <span class="muted">· {{ shorts_aspect }} · 약 {{ shorts_secs }}초</span></p>
+  {% elif shorts_ready and kw.concept_md %}
+  <p class="muted small">아직 생성된 쇼츠가 없습니다. 버튼을 누르면 요약·장면 각색(LLM) 후 영상 {{ shorts_scenes }}편을 생성·합성합니다.</p>
+  {% endif %}
+  {% if shorts_brief %}
+  <details style="margin-top:8px">
+    <summary class="small muted" style="cursor:pointer">영상 콘티 보기 (연출·내레이션·자막)</summary>
+    <p class="small" style="margin-top:8px"><b>{{ shorts_brief.summary }}</b></p>
+    <table class="small" style="margin-top:6px">
+      <tr><th style="width:52px">씬</th><th>연출 (영상 프롬프트)</th><th style="width:30%">내레이션 · 자막</th></tr>
+      {% for s in shorts_brief.scenes %}
+      <tr>
+        <td class="muted">#{{ loop.index }}</td>
+        <td style="color:var(--ink2)">{{ s.visual if s.visual is defined else s }}</td>
+        <td>
+          {% if s.narration is defined and s.narration %}<div>{{ s.narration }}</div>{% endif %}
+          {% if s.caption is defined and s.caption %}
+          <div class="muted" style="margin-top:4px">자막: {{ s.caption }}</div>{% endif %}
+          {% if s.narration is not defined %}<span class="muted">—</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p class="small muted" style="margin-top:6px">
+      영상에는 글자를 넣지 않습니다(AI가 문자를 뭉개 그림). 자막·내레이션은 편집 시 얹어 쓰세요.</p>
+  </details>
+  {% endif %}
+</div>
+
 <div class="card" id="quiz">
   <h2>연수 퀴즈
     <span class="sub">이해도 점검용 4지선다 자동 생성
@@ -208,7 +274,7 @@
 
 {% if jobs_running %}
 <script>
-// 백그라운드 생성(팟캐스트·썸네일) 진행 중 — 3초마다 상태를 확인해 끝나면 새로고침
+// 백그라운드 생성(팟캐스트·썸네일·쇼츠) 진행 중 — 3초마다 상태를 확인해 끝나면 새로고침
 (function(){
   var watch = {{ jobs_running | tojson }};
   var timer = setInterval(async function(){
@@ -216,6 +282,10 @@
       var r = await fetch('/keyword/{{ kw.id }}/jobs');
       if (!r.ok) return;
       var j = await r.json();
+      watch.forEach(function(k){
+        var el = document.getElementById(k + '-progress');
+        if (el && j[k] && j[k].progress) el.textContent = j[k].progress;
+      });
       var still = watch.filter(function(k){ return j[k] && j[k].status === 'running'; });
       if (!still.length){ clearInterval(timer); location.reload(); }
     }catch(e){ /* 일시적 네트워크 오류는 다음 폴링에서 재시도 */ }
