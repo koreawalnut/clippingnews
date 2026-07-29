@@ -163,7 +163,8 @@ def keywords_triage():
             jobs.set_progress("변경된 키워드를 과거 기사에 재태깅 중…")
             keywords.analyze(conn, reanalyze=True)
         return (f"자동 분류 완료 — 검토 {res['reviewed']} · 승격 {res['promoted']} · "
-                f"보관 {res['archived']} · 활성 강등 {res['demoted']} · 유지 {res['kept']}")
+                f"분류지정 {res['recategorized']} · 보관 {res['archived']} · "
+                f"활성 강등 {res['demoted']} · 유지 {res['kept']}")
 
     if jobs.start("kw-triage", "후보 자동 분류", work):
         msg = "후보 자동 분류를 시작했습니다 — 완료되면 결과가 표시됩니다"

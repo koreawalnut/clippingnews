@@ -34,6 +34,7 @@ STOPWORDS = set("""
 연간 반기 상반기 하반기 월간 매년 매월 매주 매일 금년 작년 재작년 연초 연말 월초 월말 상순 중순 하순 봄 여름 가을 겨울 향후 이후 이전 당시 현재 당분간 조만간 기간 시점 무렵
 있습니다 제공 특화 안정 마감 절차 피해 온라인 오프라인 평균 확정 무료 유료 방침 입장 상황 상태 필요 가능 여부 중심 관심 계기 차원 부문 분야 측면 형태 정도 이상 이하 미만 초과 각종 다양 관계 목적 결정 판단 추가 제외 포함 반영 축소 증가 감소 급증 급감 확산 완화 지연 조정 회복 둔화
 시간 이어 활용 구축 목표 대응 현장 실시 확보 성과 방문 참여 운영 개막 출범 착수 돌입 관측 예정 추정 집계 발생 확산 시행 적용 활성화 본격 잇달 잇따 나서 밝혀 드러 관련해
+발행 생태계 위험 리스크 변동성 변동 등락 수익 손실 이익 불확실성 불확실 불안 호조 부진 침체 과열 위기 격차 심리 기조 국면 추세 흐름 판도 행보 관건 변수 요인 여파 파장 조짐 패러다임 화두 대세 열풍 붐 훈풍 한파
 광주 대구 인천 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주 수도권 지방 지역 전국 도시 지원금 보조금 상반 하반
 the and for with from this that will has have are was were been being new more most over under after before into
 how why what when where which your their about could should would than then them they there here just like also
@@ -347,38 +348,62 @@ def _is_fresh(first_seen: str | None, now: datetime) -> bool:
     return (now - dt) < timedelta(days=FRESH_DAYS)
 
 
-def batch_approve(conn, items: list[tuple[int, str, str]], category: str = AUTO_CATEGORY) -> list[str]:
+def batch_approve(conn, items: list[tuple[int, str, str, str]]) -> list[str]:
     """여러 후보를 한 번에 active로 승격(terms-custom.yaml은 한 번만 기록).
-    items: [(keyword_id, term, note)]"""
+    items: [(keyword_id, term, note, category)] — 분류는 항목별로 지정(없으면 미분류)."""
     if not items:
         return []
     terms = _load_yaml_terms(CUSTOM_PATH)
-    have = {t["term"] for t in terms}
+    idx = {t["term"]: t for t in terms}
     excluded = load_excluded()
     ex_changed = False
-    for kid, term, note in items:
+    for kid, term, note, category in items:
+        cat = category or AUTO_CATEGORY
         conn.execute("UPDATE keywords SET status='active', category=?, note=? WHERE id=?",
-                     (category, note, kid))
+                     (cat, note, kid))
         if term in excluded:
             excluded.discard(term)
             ex_changed = True
-        if term not in have:
-            terms.append({"term": term, "category": category, "aliases": []})
-            have.add(term)
+        if term in idx:
+            idx[term]["category"] = cat
+        else:
+            terms.append({"term": term, "category": cat, "aliases": []})
+            idx[term] = terms[-1]
     conn.commit()
     if ex_changed:
         save_excluded(excluded)
     _write_custom(terms)
-    return [t for _, t, _ in items]
+    return [t for _, t, _, _ in items]
+
+
+def batch_recategorize(conn, id_term_cats: list[tuple[int, str, str]]) -> int:
+    """이미 활성인 키워드의 분류만 바꾼다(미분류 → 실제 분류). terms-custom.yaml도 갱신.
+    id_term_cats: [(keyword_id, term, category)]."""
+    if not id_term_cats:
+        return 0
+    terms = _load_yaml_terms(CUSTOM_PATH)
+    idx = {t["term"]: t for t in terms}
+    for kid, term, cat in id_term_cats:
+        conn.execute("UPDATE keywords SET category=? WHERE id=?", (cat, kid))
+        if term in idx:
+            idx[term]["category"] = cat
+        else:
+            terms.append({"term": term, "category": cat, "aliases": []})
+            idx[term] = terms[-1]
+    conn.commit()
+    _write_custom(terms)
+    return len(id_term_cats)
 
 
 def batch_demote(conn, id_terms: list[tuple[int, str]], note: str) -> list[str]:
-    """자동 승격됐던 활성 키워드를 되돌린다: terms-custom.yaml에서 제거 + 태깅 삭제 + status=archived.
-    id_terms: [(keyword_id, term)]. (사람이 직접 분류한 키워드는 호출측에서 대상에서 뺀다)"""
+    """활성 키워드를 강등한다: terms-custom.yaml에서 제거 + 제외 목록에 등록 + 태깅 삭제 + status=archived.
+    제외 목록에 넣어야 사전(terms.yaml) 용어라도 다음 재분석에서 되살아나지 않는다.
+    id_terms: [(keyword_id, term)]."""
     if not id_terms:
         return []
     kill = {term for _, term in id_terms}
     _write_custom([t for t in _load_yaml_terms(CUSTOM_PATH) if t["term"] not in kill])
+    save_excluded(load_excluded() | kill)   # 재분석 시 재등장 차단(사전 용어 포함)
     for kid, _term in id_terms:
         conn.execute("DELETE FROM article_keywords WHERE keyword_id=?", (kid,))
         conn.execute("UPDATE keywords SET status='archived', note=? WHERE id=?", (note, kid))
@@ -386,23 +411,31 @@ def batch_demote(conn, id_terms: list[tuple[int, str]], note: str) -> list[str]:
     return list(kill)
 
 
-def _llm_partition(conn, band: list[dict]) -> tuple[set[int], set[int]]:
-    """경계선 후보를 LLM으로 KEEP/DROP 분류. 반환: (keep_ids, drop_ids).
-    LLM이 판정을 빠뜨린 항목은 보수적으로 KEEP도 DROP도 아닌 '검토 유지'로 남긴다."""
+def _category_names() -> list[str]:
+    """categories.yaml의 모든 하위 분류명(그룹 아님) — LLM 분류 선택지."""
+    return [c for g in db.category_options() for c in g["cats"]]
+
+
+def _llm_partition(conn, band: list[dict]) -> tuple[dict[int, str], set[int]]:
+    """후보를 LLM으로 판정. 반환: (keep: {id→분류명}, drop_ids).
+    LLM이 판정을 빠뜨린 항목은 보수적으로 어느 쪽도 아닌 '검토 유지'로 남긴다."""
     from . import llm
     items = []
     for c in band:
         ex = db.articles_for_candidate(conn, c["term"], limit=1)
         ctx = ex[0]["title"][:50] if ex else ""
         items.append((c["term"], ctx))
-    verdicts = llm.classify_keywords(items)  # {term: "KEEP"/"DROP"}
-    keep, drop = set(), set()
+    verdicts = llm.classify_keywords(items, _category_names())  # {term: "DROP"|분류명}
+    keep: dict[int, str] = {}
+    drop: set[int] = set()
     for c in band:
         v = verdicts.get(c["term"])
-        if v == "KEEP":
-            keep.add(c["id"])
-        elif v == "DROP":
+        if v is None:
+            continue
+        if v == "DROP":
             drop.add(c["id"])
+        else:
+            keep[c["id"]] = v  # 분류명(미분류 포함)
     return keep, drop
 
 
@@ -413,9 +446,11 @@ def triage_candidates(conn, use_llm: bool = True, progress=None) -> dict:
     오히려 점수가 높아 잘못 승격되기 때문이다. 휴리스틱은 순위·자동 보관에만 쓴다.
 
     후보:  일반어/지명/서술어 → 즉시 보관 · 갓 나온 것(FRESH_DAYS) → 보류
-           나머지 → LLM KEEP→승격 / DROP→보관 (LLM 없으면 약한 것만 규칙 보관, 승격 없음)
-    활성(자동 승격분, 분류=미분류): 일반어 → 강등 · LLM DROP → 강등 (사람이 분류한 키워드는 건드리지 않음)
-    반환: {reviewed, promoted, archived, demoted, kept}. (승격/강등이 있으면 호출측에서 재분석)
+           나머지 → LLM KEEP→승격(분류 지정) / DROP→보관 (LLM 없으면 약한 것만 규칙 보관, 승격 없음)
+    활성:  모든 활성 중 일반어/지명/서술어 → 강등(분류·출처 무관, 사전 용어 포함)
+           자동 승격분(미분류) 중 나머지 → LLM DROP→강등 / KEEP→분류 지정
+           단, 개념 정리(concept_md)가 있는 키워드는 강등하지 않는다(투자된 콘텐츠 보호)
+    반환: {reviewed, promoted, archived, demoted, recategorized, kept}. (승격/강등이 있으면 호출측에서 재분석)
     """
     from . import llm
     llm_on = use_llm and bool(llm.load_config()["provider"])
@@ -446,13 +481,13 @@ def triage_candidates(conn, use_llm: bool = True, progress=None) -> dict:
             continue  # 신선 후보는 판단 보류
         band.append({"id": c["id"], "term": c["term"], "occ": occ, "ns": ns, "t1": t1})
 
-    promote: list[tuple[int, str, str]] = []
+    promote: list[tuple[int, str, str, str]] = []   # (id, term, note, category)
     archive_ids: list[int] = []
     if band and llm_on:
         if progress:
-            progress(f"LLM으로 후보 {len(band)}건 의미 판정 중…")
-        keep, drop = _llm_partition(conn, band)
-        promote = [(c["id"], c["term"], "자동 승격: LLM 주제어 판정")
+            progress(f"LLM으로 후보 {len(band)}건 의미·분류 판정 중…")
+        keep, drop = _llm_partition(conn, band)   # keep: {id→분류명}
+        promote = [(c["id"], c["term"], "자동 승격: LLM 주제어 판정", keep[c["id"]])
                    for c in band if c["id"] in keep]
         archive_ids = [c["id"] for c in band if c["id"] in drop]
     elif band:
@@ -460,25 +495,33 @@ def triage_candidates(conn, use_llm: bool = True, progress=None) -> dict:
         archive_ids = [c["id"] for c in band
                        if c["ns"] <= 1 and c["occ"] < PROMOTE_OCC and not c["t1"]]
 
-    # ── 활성(자동 승격분) 재점검: 잘못 올라온 일반어·비주제어를 강등 ──
+    # ── 활성 재점검 ──
     demote: list[tuple[int, str]] = []
-    autos = conn.execute(
-        "SELECT id, term FROM keywords WHERE status='active' AND category=?", (AUTO_CATEGORY,)).fetchall()
-    llm_actives = []
-    for a in autos:
-        if _is_noise(a["term"]):
-            demote.append((a["id"], a["term"]))
-        else:
-            llm_actives.append({"id": a["id"], "term": a["term"]})
+    recat: list[tuple[int, str, str]] = []   # (id, term, category)
+    active_rows = conn.execute(
+        "SELECT id, term, category, concept_md FROM keywords WHERE status='active'").fetchall()
+    # 개념 정리(및 그에 딸린 팟캐스트·쇼츠 등)가 있는 키워드는 자동 강등에서 보호한다.
+    protected = {a["id"] for a in active_rows if (a["concept_md"] or "").strip()}
+    # (1) 모든 활성 중 노이즈(일반어·지명·서술어)는 분류·출처와 무관하게 강등(보호분 제외)
+    demoted = {a["id"] for a in active_rows if _is_noise(a["term"]) and a["id"] not in protected}
+    demote += [(a["id"], a["term"]) for a in active_rows if a["id"] in demoted]
+    # (2) 자동 승격분(미분류) 중 노이즈 아닌 것 → LLM 재판정: DROP 강등 / KEEP 분류 지정
+    #     (사람이 분류한 키워드·사전 용어는 LLM으로 함부로 내리지 않는다)
+    llm_actives = [{"id": a["id"], "term": a["term"]} for a in active_rows
+                   if a["category"] == AUTO_CATEGORY and a["id"] not in demoted]
     if llm_actives and llm_on:
         if progress:
-            progress(f"활성 자동분류 {len(llm_actives)}건 재점검 중…")
-        _keep, drop = _llm_partition(conn, llm_actives)
-        demote += [(c["id"], c["term"]) for c in llm_actives if c["id"] in drop]
+            progress(f"활성 자동분류 {len(llm_actives)}건 재점검·분류 중…")
+        keep_a, drop_a = _llm_partition(conn, llm_actives)
+        # 개념 정리가 있는 키워드는 LLM이 DROP해도 강등하지 않는다
+        demote += [(c["id"], c["term"]) for c in llm_actives
+                   if c["id"] in drop_a and c["id"] not in protected]
+        recat = [(c["id"], c["term"], keep_a[c["id"]]) for c in llm_actives
+                 if c["id"] in keep_a and keep_a[c["id"]] != AUTO_CATEGORY]
 
     # ── 반영 ──
     if progress:
-        progress("승격·보관·강등 반영 중…")
+        progress("승격·분류·보관·강등 반영 중…")
     for kid in noise_ids:
         conn.execute("UPDATE keywords SET status='archived', note=? WHERE id=?",
                      ("자동 보관: 일반어·지명·서술어(키워드 부적합)", kid))
@@ -488,10 +531,12 @@ def triage_candidates(conn, use_llm: bool = True, progress=None) -> dict:
     conn.commit()
     promoted = batch_approve(conn, promote)
     demoted = batch_demote(conn, demote, "자동 강등: 활성 부적합(일반어·비주제어)")
+    recategorized = batch_recategorize(conn, recat)
     archived = len(archive_ids) + len(noise_ids)
     result = {"reviewed": len(cands), "promoted": len(promoted), "archived": archived,
-              "demoted": len(demoted), "kept": len(cands) - len(promoted) - archived}
-    print(f"[triage] 검토 {result['reviewed']} · 승격 {result['promoted']} · "
+              "demoted": len(demoted), "recategorized": recategorized,
+              "kept": len(cands) - len(promoted) - archived}
+    print(f"[triage] 검토 {result['reviewed']} · 승격 {result['promoted']} · 분류 {recategorized} · "
           f"보관 {result['archived']} · 강등 {result['demoted']} · 유지 {result['kept']}")
     return result
 

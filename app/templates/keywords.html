@@ -46,7 +46,7 @@
     {% else %}
     <form method="post" action="/keywords/triage" style="display:inline"
           onsubmit="this.querySelector('button').textContent='요청 중…';">
-      <button title="여러 소스에서 반복 언급된 후보는 자동 승격하고, 추적 가치 낮은 것은 자동 보관합니다{% if not llm_ready %} (LLM 미설정이라 규칙 기준으로만 동작){% endif %}">
+      <button title="후보를 자동 승격(분류 지정)·보관하고, 활성 키워드 중 일반어·부적합 항목은 강등합니다{% if not llm_ready %} (LLM 미설정이라 규칙 기준으로만 동작){% endif %}">
         후보 자동 분류 실행</button>
     </form>
     {% if triage_job and triage_job.status == 'done' %}
@@ -64,8 +64,10 @@
     {% if not llm_ready %}<span class="small muted">· LLM 미설정: 규칙(소스·빈도)만으로 분류. <a href="/settings">설정</a>에서 등록하면 의미 판정까지</span>{% endif %}
   </div>
   <p class="small muted" style="margin:0 0 10px">
-    자동 승격: 서로 다른 소스 여러 곳에서 반복 언급된 후보(또는 정부·한은 등장) → 활성 등록.
-    자동 보관: 추적 가치 낮은 후보 → 검토 큐에서 제외(복구 가능). 애매한 것만 아래 목록에 남습니다.</p>
+    자동 승격: 의미 있는 후보 → 활성 등록(분류까지 지정). 자동 보관: 추적 가치 낮은 후보 → 검토 큐에서 제외.
+    <b>활성 강등</b>: 이미 활성인 키워드 중 일반어·부적합 항목(발행·변동성 등)을 자동으로 내립니다.
+    미분류로 올라온 활성은 알맞은 분류도 함께 지정됩니다. <b>개념 정리가 있는 키워드는 자동 강등에서 보호</b>됩니다.
+    (개별 활성은 위 표의 ‘제외’로 언제든 강등 가능)</p>
 
   {% if candidates %}
   <table>
