@@ -61,7 +61,7 @@ def _week_starts(n: int = 8) -> list[str]:
     return [(monday - timedelta(weeks=i)).isoformat() for i in range(n - 1, -1, -1)]
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.api_route("/", methods=["GET", "POST"], response_class=HTMLResponse)
 def index(request: Request, days: int = 7, msg: str = ""):
     conn = conn_dep()
     try:
