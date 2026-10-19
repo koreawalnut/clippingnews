@@ -18,7 +18,7 @@ import urllib.request
 from calendar import timegm
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import feedparser
 
@@ -243,6 +243,82 @@ def fetch_dart_bodo(conn, source) -> tuple[str, int, int, str | None]:
     return "ok", found, new, None
 
 
+_FSC_ROW_RE = re.compile(
+    r'<div class="subject">\s*<a href="([^"]+)"\s+title="([^"]*)".*?'
+    r'<div class="day">\s*(\d{4})-(\d{2})-(\d{2})\s*</div>', re.S)
+FSC_MAX_PAGES = 5  # 공백기 백필용 상한 — 새 글이 없는 페이지를 만나면 즉시 중단
+
+
+def _fsc_link(href: str) -> str:
+    """목록 href → 정규화된 상세 URL(검색·페이지 파라미터 제거).
+
+    보도자료류 '/no010101/87953?srch...' → https://www.fsc.go.kr/no010101/87953
+    (과거 RSS 링크와 동일 형식이라 기존 기사와 중복 저장되지 않음)
+    규정변경예고 './po040301/view?noticeId=4183&...' → .../po040301/view?noticeId=4183"""
+    p = urlparse(urljoin("https://www.fsc.go.kr/", html.unescape(href)))
+    notice = parse_qs(p.query).get("noticeId")
+    return f"https://www.fsc.go.kr{p.path}" + (f"?noticeId={notice[0]}" if notice else "")
+
+
+def fetch_fsc_board(conn, source) -> tuple[str, int, int, str | None]:
+    """금융위원회 게시판 목록 스크랩(보도자료·보도설명·공지사항·입법/규정변경예고).
+
+    금융위 RSS(/about/fsc_bbs_rss)가 '점검 중' 503을 반환해 목록 페이지를 직접 파싱한다.
+    제목·링크·등록일만 저장(본문 미저장). 1페이지부터 넘기며 새 글이 없는 페이지를
+    만나면 멈춰, 평소엔 1회 요청이고 수집 공백 뒤에는 FSC_MAX_PAGES까지 백필한다."""
+    now = db.utcnow()
+    found = new = 0
+    http_status = None
+    try:
+        for page_no in range(1, FSC_MAX_PAGES + 1):
+            url = source["url"] if page_no == 1 else (
+                source["url"] + ("&" if "?" in source["url"] else "?") + f"curPage={page_no}")
+            _polite_wait(url)
+            raw, http_status = _fetch_raw(url)
+            rows = _FSC_ROW_RE.findall(raw.decode("utf-8", "replace"))
+            if not rows:
+                if page_no == 1:  # 구조 변경 등으로 파싱 실패
+                    err = "금융위 게시판 목록 파싱 실패(페이지 구조 변경 가능)"
+                    conn.execute("INSERT INTO fetch_log(source_id,run_at,status,http_status,error) "
+                                 "VALUES(?,?,?,?,?)", (source["id"], now, "parse_error", http_status, err))
+                    conn.commit()
+                    return "parse_error", 0, 0, err
+                break
+            page_new = 0
+            for href, title, y, m, d in rows:
+                title = _WS_RE.sub(" ", html.unescape(title)).strip()
+                if not title:
+                    continue
+                link = _fsc_link(href)
+                url_hash = hashlib.sha256(link.encode("utf-8")).hexdigest()
+                # 등록일자(시각 없음)를 정오 KST로 앵커 → UTC 변환해도 같은 날짜로 표기됨
+                published = _fss_published_utc(f"{y}-{m}-{d} 12:00:00", now)
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO articles(source_id,title,url,url_hash,published_at,snippet,collected_at) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (source["id"], title, link, url_hash, published, "", now))
+                page_new += cur.rowcount
+            found += len(rows)
+            new += page_new
+            if page_new == 0:
+                break
+    except urllib.error.HTTPError as e:
+        conn.execute("INSERT INTO fetch_log(source_id,run_at,status,http_status,error) VALUES(?,?,?,?,?)",
+                     (source["id"], now, "http_error", e.code, str(e)[:200]))
+        conn.commit()
+        return "http_error", found, new, str(e)
+    except Exception as e:
+        conn.execute("INSERT INTO fetch_log(source_id,run_at,status,error) VALUES(?,?,?,?)",
+                     (source["id"], now, "error", f"{type(e).__name__}: {e}"[:200]))
+        conn.commit()
+        return "error", found, new, str(e)
+    conn.execute(
+        "INSERT INTO fetch_log(source_id,run_at,status,http_status,items_found,items_new) "
+        "VALUES(?,?,?,?,?,?)", (source["id"], now, "ok", http_status, found, new))
+    conn.commit()
+    return "ok", found, new, None
+
+
 def _ymd_dash(s: str) -> str | None:
     """'YYYYMMDD' → 'YYYY-MM-DD'. 9999*(시행일 미정)·비정상 값은 None."""
     s = (s or "").strip()
@@ -416,6 +492,8 @@ def fetch_source(conn, source) -> tuple[str, int, int, str | None]:
         return fetch_fss_bodo(conn, source)
     if kind == "dart_bodo":
         return fetch_dart_bodo(conn, source)
+    if kind == "fsc_board":
+        return fetch_fsc_board(conn, source)
     if kind == "law_go":
         return fetch_law_go(conn, source)
     if kind == "fedreg":

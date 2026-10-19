@@ -5,17 +5,21 @@
 
 sources:
 - name: 금융위원회 보도자료
-  url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0111
+  url: https://www.fsc.go.kr/no010101
   homepage: https://www.fsc.go.kr
   category: 정부·공공
   tier: T1
   lang: ko
+  kind: fsc_board
+  note: 금융위 RSS(fid=0111)가 '점검 중' 503이라 게시판 목록 스크랩으로 전환
 - name: 금융위원회 보도설명
-  url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0112
+  url: https://www.fsc.go.kr/no010102
   homepage: https://www.fsc.go.kr
   category: 정부·공공
   tier: T1
   lang: ko
+  kind: fsc_board
+  note: 금융위 RSS(fid=0112)가 '점검 중' 503이라 게시판 목록 스크랩으로 전환
 - name: 한국은행 보도자료
   url: https://www.bok.or.kr/portal/bbs/B0000552/news.rss?menuNo=200690
   homepage: https://www.bok.or.kr
@@ -48,18 +52,21 @@ sources:
   lang: ko
   note: 한국은행 경제연구·강의 시리즈 — 금융·거시 주제 보강(국내 연구진)
 - name: 금융위 규정변경예고
-  url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0113
+  url: https://www.fsc.go.kr/po040301
   homepage: https://www.fsc.go.kr
   category: 정부·공공-법령
   tier: T1
   lang: ko
-  note: 금융 규정 개정·입법 예고
+  kind: fsc_board
+  note: 금융 규정 개정·입법 예고 — RSS(fid=0113) 503으로 '입법예고/규정변경예고' 게시판 스크랩
 - name: 금융위 공지사항
-  url: https://www.fsc.go.kr/about/fsc_bbs_rss/?fid=0114
+  url: https://www.fsc.go.kr/no010104
   homepage: https://www.fsc.go.kr
   category: 정부·공공-법령
   tier: T1
   lang: ko
+  kind: fsc_board
+  note: 금융위 RSS(fid=0114)가 '점검 중' 503이라 게시판 목록 스크랩으로 전환
 - name: 금융감독원 보도자료
   url: https://www.fss.or.kr/fss/kr/openApi/api/bodoInfo.jsp
   homepage: https://www.fss.or.kr
@@ -162,11 +169,12 @@ sources:
   tier: T2
   lang: ko
 - name: 보안뉴스
-  url: https://www.boannews.com/media/news_rss.xml
+  url: https://cdn.boannews.com/rss/gn_rss_allArticle.xml
   homepage: https://www.boannews.com
   category: 언론-보안
   tier: T2
   lang: ko
+  note: 사이트 개편으로 구 RSS(/media/news_rss.xml)가 홈으로 리다이렉트 → 새 전체기사 피드(rssIndex.html 기준)
 - name: Finextra
   url: https://www.finextra.com/rss/headlines.aspx
   homepage: https://www.finextra.com
